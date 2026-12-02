@@ -81,6 +81,18 @@
   }
   function has(key, opt) { return (S.v[key] || []).indexOf(opt) >= 0; }
   function G(fd, tail) { fd.optsFn = shudanOpts(tail); return fd; }   // 学年で選択肢が変わる欄
+  // 個別授業（種類 kb）: 科目を選び、科目ごとに週の回数を選ぶ（12/3 ユーザー「科目と週に何回とか選択できる形に」）。
+  //   S.v.kobetsu＝[{k: 科目 か '*', n: '週1回'}]・受け口へは今までと同じ字「週1回 数学、週2回 英語」で送る（受け口・シート・届けの反映は変えない）
+  var KAISU = ['週1回', '週2回', '週3回'];
+  function KB(fd) {
+    fd.optsFn = function () {
+      var d = dan();
+      if (!d) return [];
+      return (d === '小学生' ? ['国語', '算数', '英語'] : d === '中学生' ? ['国語', '数学', '英語', '理科', '社会']
+        : d === '高校生' ? ['数学', '英語', '化学', '物理', '日本史'] : ['国語', '算数', '数学', '英語', '理科', '社会', '化学', '物理', '日本史']).concat(['*']);
+    };
+    return fd;
+  }
   var NYUTAI = '入退出のメール受信システム', CARD = 'クレジットカード';   // 入塾申込（カード払いは「お支払い方法の希望」で選ぶ。ユーザーの直し 11/30 夜）
   var FORMS = {
     taiken: [
@@ -124,7 +136,7 @@
         F('honMail', '本人の連絡先　E-mail', 'mail', 0, null, 'お持ちの場合のみ')] },
       { head: '受講内容', fields: [
         G(F('shudan', '集団授業', 'm', 0, SHUDAN.concat(['自習生（卒塾生のみ）', '集団授業は受講しない', '*'])), ['自習生（卒塾生のみ）', '集団授業は受講しない', '*']),
-        F('kobetsu', '個別授業', 'p', 0, null, '受講する場合、週の回数と科目をご記入ください（例：週1回 数学、週1回 英語）。'),
+        KB(F('kobetsu', '個別授業', 'kb', 0, ['*'], '受講する場合、科目を選んで、科目ごとに週の回数を選んでください。')),
         F('kaishi', '受講を始めたい日', 'f')] },
       { head: 'お支払い・その他', fields: [
         F('shiharai', 'お支払い方法の希望', 'c', 0, [CARD, '銀行振込', 'PayPay']),
@@ -136,7 +148,7 @@
       { head: '規約と個人情報の保護方針', docs: true, fields: [
         F('doui', '規約及び個人情報の保護方針に同意の上、上記内容にて学習塾TRAINに入塾を申し込みます', 'k', 1)] }
     ],
-    // 紙の「登録変更届け」と同じ欄（記入日＝受付日時・保護者署名と印＝保護者氏名と確認のチェック）。ym＝年・月を選ぶ
+    // 紙の「登録変更届け」と同じ欄（記入日＝受付日時・保護者署名と印＝確認のチェック。保護者氏名の欄は 12/3 ユーザー「署名はいらない」でなくした）。ym＝年・月を選ぶ
     henkou: [
       { head: '生徒について', fields: [
         F('seito', '生徒氏名', 't', 1, null, '', function () { return !meibo().length; }),
@@ -149,12 +161,11 @@
         F('saishuu', '最終受講日', 'f', 0, null, '最後に授業を受ける日が決まっていれば、お選びください。', function () { return nai() === TAIJUKU; })] },
       { head: '変更後の受講科目', when: kamokuRan, lead: '変更後に受講するすべての科目を入れてください（変更しない科目も含みます）。', fields: [
         G(F('shudan', '集団授業', 'm', 0, SHUDAN.concat(['自習生（卒塾生のみ）', '集団授業は受講しない', '*']), '', kamokuRan), ['自習生（卒塾生のみ）', '集団授業は受講しない', '*']),
-        F('kobetsu', '個別授業', 'p', 0, null, '受講する場合、週の回数と科目をご記入ください（例：週1回 数学、週1回 英語）。', kamokuRan)] },
+        KB(F('kobetsu', '個別授業', 'kb', 0, ['*'], '受講する場合、科目を選んで、科目ごとに週の回数を選んでください。', kamokuRan))] },
       { head: '適用日・備考', fields: [
         F('tekiyou', 'この変更を適用する日', 'f', 1, null, 'この日から、変更後の内容になります。'),
         F('bikou', '備考', 'p')] },
       { head: 'お申込みの確認', lead: '月の途中でコース変更や退塾をされた場合は、受講日数に基づき按分した料金をご請求します。', fields: [
-        F('hogosha', '保護者氏名', 't', 1),
         F('doui', '上記内容にて登録の変更を申し込みます', 'k', 1)] }
     ]
   };
@@ -243,6 +254,43 @@
       box.appendChild(b);
     });
     if (fd.other) fd.other.hidden = !(multi ? has(fd.key, '*') : S.v[fd.key] === '*');
+  }
+  // 個別授業（kb）: 科目のボタンと、選んだ科目ごとの週の回数
+  function kbDraw(fd) {
+    var opts = fd.optsFn(), a = (S.v[fd.key] || []).filter(function (x) { return opts.indexOf(x.k) >= 0; });
+    a.sort(function (x, y) { return opts.indexOf(x.k) - opts.indexOf(y.k); });
+    S.v[fd.key] = a;
+    var keys = a.map(function (x) { return x.k; });
+    fd.lb.textContent = fd.label + (dan() ? '（' + dan() + '）' : '') + (fd.req ? '（必須）' : '') + '・いくつでも';
+    fd.grade.hidden = !!opts.length;
+    fd.kbOpts.textContent = '';
+    opts.forEach(function (o) {
+      var on = keys.indexOf(o) >= 0;
+      var b = el('button', { type: 'button', 'class': 'opt', 'aria-pressed': String(on) }, o === '*' ? 'その他' : o);
+      b.onclick = function () {
+        var cur = (S.v[fd.key] || []).slice(), i = keys.indexOf(o);
+        if (i >= 0) cur.splice(i, 1); else cur.push({ k: o, n: KAISU[0] });
+        S.v[fd.key] = cur;
+        draw();
+        if (o === '*' && !on) fd.other.focus();
+      };
+      fd.kbOpts.appendChild(b);
+    });
+    var sig = keys.join('|');
+    if (sig === fd.kbSig) return;
+    fd.kbSig = sig;
+    fd.kbRows.textContent = '';
+    a.forEach(function (x) {
+      var row = el('div', { 'class': 'kbrow' });
+      if (x.k === '*') row.appendChild(fd.other);
+      else row.appendChild(el('span', { 'class': 'kbname' }, x.k));
+      var s = el('select', { 'aria-label': (x.k === '*' ? 'その他の科目' : x.k) + 'の週の回数' });
+      KAISU.forEach(function (n) { s.appendChild(el('option', { value: n }, n)); });
+      s.value = x.n;
+      s.onchange = function () { x.n = s.value; draw(); };
+      row.appendChild(s);
+      fd.kbRows.appendChild(row);
+    });
   }
   // 打った字をそろえる（全角の英数字は半角に）。zip＝数字だけ・3桁でハイフン／mail＝半角の英数字と @ . _ - + だけ
   function han(s) { return s.replace(/[０-９Ａ-Ｚａ-ｚ＠．＿－＋]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }); }
@@ -342,6 +390,18 @@
         fd.other.oninput = function () { S.other[fd.key] = fd.other.value; draw(); };
         f.appendChild(fd.other);
       }
+    } else if (fd.kind === 'kb') {
+      fd.lb = el('span', { 'class': 'lb' }, lab);
+      f.appendChild(fd.lb);
+      fd.kbOpts = el('div', { 'class': 'opts' });
+      f.appendChild(fd.kbOpts);
+      fd.grade = el('div', { 'class': 'note' }, '先に上の「学年」を選ぶと、その学年の教科が出ます。');
+      f.appendChild(fd.grade);
+      fd.kbRows = el('div', { 'class': 'kbrows' });   // 選んだ科目ごとに「科目＋週の回数」の行（選んだ科目が替わったときだけ作り直す）
+      f.appendChild(fd.kbRows);
+      fd.other = el('input', { type: 'text', id: id, 'class': 'kbother', maxlength: '20', autocomplete: 'off', placeholder: '科目名', 'aria-label': fd.label + '（その他の科目名）' });
+      fd.other.value = S.other[fd.key] || '';
+      fd.other.oninput = function () { S.other[fd.key] = fd.other.value; draw(); };
     } else if (fd.kind === 'k') {
       // 同意はチェックの欄（入っているかが一目で分かるように。ユーザーの直し 11/30 夜）。下の1行に、入っている・いないを言葉でも出す
       var wrap = el('label', { 'class': 'check', 'for': id });
@@ -417,6 +477,9 @@
     if (fd.kind === 'm') return (v || []).filter(function (x) { return x !== '*'; }).concat(has(fd.key, '*') && o ? [o] : []);
     if (fd.kind === 'c') return v === '*' ? o : (v || '');
     if (fd.kind === 'k') return v === true;
+    if (fd.kind === 'kb') {   // 「週1回 数学、週2回 英語」（その他は書いた科目名。空なら出さない＝problems が止める）
+      return (v || []).map(function (x) { var k = x.k === '*' ? o : x.k; return k ? x.n + ' ' + k : ''; }).filter(Boolean).join('、');
+    }
     return String(v || '').trim();
   }
   // 足りない・形がちがう欄を、欄の順に全部（1つの欄に1つ）。tan＝欄の下に出す短い文・msg＝ボタンの下の1行に出す文（欄の名前つき）
@@ -427,6 +490,9 @@
       var name = '「' + (SHORT[fd.key] || fd.label.replace(/　/g, ' ')) + '」';
       var v = value(fd), other = fd.kind === 'm' ? has(fd.key, '*') : S.v[fd.key] === '*', sel = fd.kind === 'c' || fd.kind === 'm';
       var add = function (tan, msg) { out.push({ fd: fd, tan: tan, msg: msg }); };
+      if (fd.kind === 'kb' && (S.v[fd.key] || []).some(function (x) { return x.k === '*'; }) && !(S.other[fd.key] || '').trim()) {
+        return add('「その他」の科目名をご記入ください', name + 'の「その他」の科目名をご記入ください');
+      }
       if (sel && other && !(S.other[fd.key] || '').trim()) return add('「その他」の内容をご記入ください', name + 'の「その他」の内容をご記入ください');
       if (fd.kind === 'k') { if (!v) add('チェックを入れてください', name + 'にチェックを入れてください'); return; }
       if (fd.kind === 'b' && !v && (fd.req || S.part[fd.key])) return add('年・月・日を選んでください', name + 'の年・月・日を選んでください');
@@ -458,6 +524,7 @@
     fields().forEach(function (fd) {
       fd.box.hidden = !shown(fd);
       if (fd.optsBox) chips(fd);
+      if (fd.kind === 'kb') kbDraw(fd);
       // 赤で囲むのは、送るボタンを一度押したあとだけ（S.aka）。入れ直した欄からすぐ消える。色だけにしないよう、欄の下に言葉も出す
       var ng = S.aka && !!bad[fd.key];
       fd.box.classList.toggle('ng', ng);

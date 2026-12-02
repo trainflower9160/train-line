@@ -23,3 +23,9 @@ input.zip{max-width:10em;font-variant-numeric:tabular-nums}
 .check input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--accent)}
 .f.on .check{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
 .note.sumi{color:var(--accent-ink);font-weight:700}
+/* 個別授業: 選んだ科目ごとに「科目＋週の回数」の行（12/3） */
+.kbrows{display:grid;gap:8px;margin-top:8px}
+.kbrows:empty{display:none}
+.kbrow{display:grid;grid-template-columns:1fr 7.5em;gap:8px;align-items:center}
+.kbname{font-size:16px;line-height:24px;font-weight:700;color:var(--ink);padding-left:4px}
+.kbother{width:100%;min-width:0}
