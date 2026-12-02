@@ -93,6 +93,14 @@
     };
     return fd;
   }
+  // 変更届の適用日（12/3 ユーザー「退塾で最終受講日と適用日って2ついるかな？」→「適用日1つ」）: 退塾のときは見出しを「退塾日（最後に授業を受ける日）」に替え、
+  //   送るときに同じ日を最終受講日にも入れる（todoke_hanei.py は 最終受講日≧適用日 なら次の日に反映・退塾・卒業日＝最終受講日 なので、最後の授業の日に名簿から消さない）
+  function TJ(fd) {
+    fd.alt = function () {
+      return nai() === TAIJUKU ? { label: '退塾日（最後に授業を受ける日）', note: 'この日の授業までで退塾となります。' } : { label: fd.label, note: fd.note };
+    };
+    return fd;
+  }
   var NYUTAI = '入退出のメール受信システム', CARD = 'クレジットカード';   // 入塾申込（カード払いは「お支払い方法の希望」で選ぶ。ユーザーの直し 11/30 夜）
   var FORMS = {
     taiken: [
@@ -157,13 +165,12 @@
       { head: '変更の内容', fields: [
         F('naiyou', '変更内容', 'c', 1, [KAMOKU, TAIJUKU, KYUUJUKU, '*']),
         F('kyuuKara', '休塾の始め', 'ym', 1, null, '', function () { return nai() === KYUUJUKU; }),
-        F('kyuuMade', '休塾の終わり', 'ym', 1, null, 'この月の終わりまで休塾します。', function () { return nai() === KYUUJUKU; }),
-        F('saishuu', '最終受講日', 'f', 0, null, '最後に授業を受ける日が決まっていれば、お選びください。', function () { return nai() === TAIJUKU; })] },
+        F('kyuuMade', '休塾の終わり', 'ym', 1, null, 'この月の終わりまで休塾します。', function () { return nai() === KYUUJUKU; })] },
       { head: '変更後の受講科目', when: kamokuRan, lead: '変更後に受講するすべての科目を入れてください（変更しない科目も含みます）。', fields: [
         G(F('shudan', '集団授業', 'm', 0, SHUDAN.concat(['自習生（卒塾生のみ）', '集団授業は受講しない', '*']), '', kamokuRan), ['自習生（卒塾生のみ）', '集団授業は受講しない', '*']),
         KB(F('kobetsu', '個別授業', 'kb', 0, ['*'], '受講する場合、科目を選んで、科目ごとに週の回数を選んでください。', kamokuRan))] },
       { head: '適用日・備考', fields: [
-        F('tekiyou', 'この変更を適用する日', 'f', 1, null, 'この日から、変更後の内容になります。'),
+        TJ(F('tekiyou', 'この変更を適用する日', 'f', 1, null, 'この日から、変更後の内容になります。')),
         F('bikou', '備考', 'p')] },
       { head: 'お申込みの確認', lead: '月の途中でコース変更や退塾をされた場合は、受講日数に基づき按分した料金をご請求します。', fields: [
         F('doui', '上記内容にて登録の変更を申し込みます', 'k', 1)] }
@@ -419,7 +426,8 @@
       f.appendChild(el('span', { 'class': 'lb' }, lab));
       f.appendChild(nengetsu(fd, id));
     } else {
-      f.appendChild(el('label', { 'class': 'lb', 'for': id }, lab));
+      fd.lbEl = el('label', { 'class': 'lb', 'for': id }, lab);
+      f.appendChild(fd.lbEl);
       if (fd.kind === 'p') fd.input = el('textarea', { id: id, maxlength: String(MAX[fd.key] || 200) });
       else if (fd.kind === 'd') fd.input = el('input', { type: 'date', id: id, min: '1950-01-01', max: S.data.today });
       else if (fd.kind === 'f') fd.input = el('input', { type: 'date', id: id, min: S.data.today, max: nen(S.data.today) });
@@ -443,7 +451,7 @@
       f.appendChild(fd.input);
       if (fd.kind === 'zip') { fd.zipNote = el('div', { 'class': 'note', 'aria-live': 'polite' }); f.appendChild(fd.zipNote); }
     }
-    if (fd.note) f.appendChild(el('div', { 'class': 'note' }, fd.note));
+    if (fd.note) { fd.noteEl = el('div', { 'class': 'note' }, fd.note); f.appendChild(fd.noteEl); }
     fd.err = el('div', { 'class': 'note err' });   // 送るボタンを押したあと、足りないときの言葉が入る（空のあいだは出ない）
     f.appendChild(fd.err);
     return f;
@@ -487,7 +495,7 @@
     var out = [];
     fields().forEach(function (fd) {
       if (!shown(fd)) return;
-      var name = '「' + (SHORT[fd.key] || fd.label.replace(/　/g, ' ')) + '」';
+      var name = '「' + (SHORT[fd.key] || (fd.alt ? fd.alt().label : fd.label).replace(/　/g, ' ')) + '」';
       var v = value(fd), other = fd.kind === 'm' ? has(fd.key, '*') : S.v[fd.key] === '*', sel = fd.kind === 'c' || fd.kind === 'm';
       var add = function (tan, msg) { out.push({ fd: fd, tan: tan, msg: msg }); };
       if (fd.kind === 'kb' && (S.v[fd.key] || []).some(function (x) { return x.k === '*'; }) && !(S.other[fd.key] || '').trim()) {
@@ -525,6 +533,11 @@
       fd.box.hidden = !shown(fd);
       if (fd.optsBox) chips(fd);
       if (fd.kind === 'kb') kbDraw(fd);
+      if (fd.alt) {   // 変更内容で見出しと説明が替わる欄（変更届の適用日）
+        var alt = fd.alt();
+        if (fd.lbEl) fd.lbEl.textContent = alt.label + (fd.req ? '（必須）' : '');
+        if (fd.noteEl) fd.noteEl.textContent = alt.note;
+      }
       // 赤で囲むのは、送るボタンを一度押したあとだけ（S.aka）。入れ直した欄からすぐ消える。色だけにしないよう、欄の下に言葉も出す
       var ng = S.aka && !!bad[fd.key];
       fd.box.classList.toggle('ng', ng);
@@ -613,6 +626,7 @@
     }
     var f = {};
     fields().forEach(function (fd) { f[fd.key] = value(fd); });
+    if (HEN) f.saishuu = nai() === TAIJUKU ? f.tekiyou : '';   // 退塾日＝最後に授業を受ける日（TJ）。受け口の「最終受講日」の列にも同じ日
     if ('banchi' in f) {   // 住所は1つにつないで送る（町名まで＋番地＋建物名＋部屋番号）
       f.juusho = [f.juusho, f.banchi, f.tatemono, f.heya].filter(Boolean).join(' ');
       delete f.banchi; delete f.tatemono; delete f.heya;
