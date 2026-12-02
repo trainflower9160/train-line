@@ -12,9 +12,60 @@
   // ready＝受け口の返事が来た（送ってよい）。touched＝利用者が自分で入れた欄（あとから来た名簿の値で上書きしない）
   // days＝日ごとの欄（1日＝{ date, subjects, kind, time }。日にちを足すと増える）。blk＝その画面の部品
   // 版40（12/2）: 欠席・遅刻・早退・その他は日ごとに選ぶ（kind）。遅刻・早退の日だけ時刻の欄（time・わかれば・空でも送れる）
-  var S = { idToken: '', data: null, ready: false, touched: {}, grade: '', days: [newDay()], blk: [], reason: '', busy: false };
-  function newDay(kind) { return { date: '', subjects: {}, kind: kind || '', time: '' }; }
+  // 版45（12/3）: ky＝この名前の授業の推定（受け口 kyotei の返事）。日付を選ぶと、その日の授業をチェック済みで出す（day.chk＝授業ごとの印）。
+  //   保護者が確かめて送る（推定を黙って使わない＝出欠欄の✕△が教科で入り、外れると別の授業に✕が付くため）。分からない日は今までの「教科を選ぶ」形
+  var S = { idToken: '', data: null, ready: false, touched: {}, grade: '', days: [newDay()], blk: [], reason: '', busy: false,
+            ky: { name: '', res: null, busy: false, seq: 0 } };
+  function newDay(kind) { return { date: '', subjects: {}, kind: kind || '', time: '', chk: {}, jtouched: false }; }
   function okure(day) { return day.kind === '遅刻' || day.kind === '早退'; }
+
+  // ---- 授業の推定（版45） ----
+  // その日の推定: null＝推定なし（名前が塾の名前と合わない・受け口が古い・まだ聞いていない）／{ L: 授業, full: その日の授業がぜんぶ分かるはず }
+  function kyDay(day) {
+    var res = S.ky.res;
+    if (!res || !res.kakunin || !day.date || S.ky.name !== nkey($('student').value)) return null;
+    var inn = function (a) { return a && a.length === 2 && day.date >= a[0] && day.date <= a[1]; };
+    return { L: (res.days && res.days[day.date]) || [], full: !!res.shudan && inn(res.j) && inn(res.k) };
+  }
+  // 初めに入れておく印: 欠席・その他＝その日の授業ぜんぶ／遅刻＝着く時刻より前に始まる授業（時刻が無ければ最初の授業）／
+  //   早退＝その時刻より後に終わる授業（時刻が無ければ最後の授業）。当たらなければ最初・最後。保護者が自分で付け外ししたら替えない
+  function kyChk(day) {
+    var k = kyDay(day);
+    if (day.jtouched) return;
+    day.chk = {};
+    if (!k || !k.L.length) return;
+    var L = k.L, T = day.time, pick = L;
+    if (day.kind === '遅刻') {
+      pick = T ? L.filter(function (x) { return x.st && x.st < T; }) : [];
+      if (!pick.length) pick = [L[0]];
+    } else if (day.kind === '早退') {
+      pick = T ? L.filter(function (x) { return x.en && x.en > T; }) : [];
+      if (!pick.length) pick = [L[L.length - 1]];
+    }
+    pick.forEach(function (x) { day.chk[x.n] = 1; });
+  }
+  function kyOn(day) { var k = kyDay(day); return k ? k.L.filter(function (x) { return day.chk[x.n]; }) : []; }
+  function nkey(s) { return String(s || '').replace(/\s+/g, ''); }
+  // 名前の授業を受け口に聞く（開いたとき・名前を替えたとき）。受け口が古い（版44 まで）・断られたときは何も出さない＝今までの形
+  var kyTimer = 0;
+  function kyAsk(later) {
+    clearTimeout(kyTimer);
+    var name = $('student').value.trim();
+    if (nkey(name) === S.ky.name && (S.ky.res || S.ky.busy)) return;
+    S.ky = { name: nkey(name), res: null, busy: !!name, seq: S.ky.seq + 1 };
+    S.days.forEach(function (d) { d.jtouched = false; d.chk = {}; });
+    if (!name || !S.ready) { S.ky.busy = false; return; }
+    var seq = S.ky.seq;
+    kyTimer = setTimeout(function () {
+      api('kyotei', { student: name }).then(function (res) {
+        if (seq !== S.ky.seq) return;
+        S.ky.busy = false;
+        S.ky.res = res && res.ok ? res : null;
+        S.days.forEach(kyChk);
+        draw();
+      }, function () { if (seq === S.ky.seq) { S.ky.busy = false; draw(); } });
+    }, later ? 700 : 0);
+  }
   var KEEP = 'train.kesseki';   // この端末に、前回の名前と学年だけ覚えておく（塾の名簿に無いときの手間を減らす）
   // 選択肢。受け口（Code.gs の9章）と同じもの。受け口の返事を待たずに欄を出すためにここにも持ち、返事が来たら受け口のものに替える
   var FORM = {
@@ -39,6 +90,14 @@
     var ok = {};
     kyouka().forEach(function (k) { ok[k.v] = 1; });
     S.days.forEach(function (day) { Object.keys(day.subjects).forEach(function (v) { if (!ok[v]) delete day.subjects[v]; }); });
+  }
+  function setDate(day, d) { if (day.date !== d) { day.date = d; day.jtouched = false; } kyChk(day); }
+  // 送る教科＝選んだ教科＋✓ の授業の教科（受け口の選択肢の順）
+  function sendSubj(day) {
+    var set = {};
+    picked(day).forEach(function (v) { set[v] = 1; });
+    kyOn(day).forEach(function (x) { set[x.s] = 1; });
+    return S.data.form.subjects.filter(function (v) { return set[v]; });
   }
   function maxDays() { return Math.max(1, Math.min(14, +(S.data && S.data.form.maxDays) || 1)); }
   function dup(day) { return !!day.date && S.days.some(function (x) { return x !== day && x.date === day.date; }); }
@@ -106,6 +165,24 @@
           form: Q.get('demo') === 'ichinichi' ? Object.assign({}, FORM, { maxDays: 0 }) : FORM,
           range: { today: today, min: plus(today, -7), max: plus(today, 90) }
         });
+        // 版45 の見本: 「山田 太郎」＝今日は集団と個別・明日は集団・明後日は授業なし・写しは18日先まで（それより先は教科を選ぶ）／
+        //   「山田 花子」＝結びなし＝明日の個別だけ分かる／ほかの名前・?demo=kara＝塾の名前と合わない＝今までの形／?demo=furui＝受け口が版44（kyotei を知らない）
+        if (action === 'kyotei') {
+          if (Q.get('demo') === 'furui') return ok({ ok: false, error: '分からない依頼です' });
+          var nm = nkey(d.student), sp = [plus(today, -3), plus(today, 18)], kp = [plus(today, -7), plus(today, 80)];
+          if (nm === '山田太郎' && Q.get('demo') !== 'kara') return ok({ ok: true, kakunin: true, shudan: true, j: sp, k: kp, days: (function () {
+            var o = {};
+            o[today] = [{ t: '個別 英語 17:00〜18:20', s: '個別', n: '個別 英語', st: '17:00', en: '18:20' },
+                        { t: '数学T 19:20〜21:40', s: '数学（算数）', n: '中3数学T（' + label(today).slice(-2, -1) + '）', st: '19:20', en: '21:40' }];
+            o[plus(today, 1)] = [{ t: '英語T 19:20〜21:40', s: '英語', n: '中3英語T（' + label(plus(today, 1)).slice(-2, -1) + '）', st: '19:20', en: '21:40' }];
+            o[plus(today, 7)] = o[today].slice(1).map(function (x) { return Object.assign({}, x); });
+            return o;
+          })() });
+          if (nm === '山田花子') { var o2 = {}; o2[plus(today, 1)] = [{ t: '個別 数学', s: '個別', n: '個別 数学', st: '', en: '' }];
+            return ok({ ok: true, kakunin: true, shudan: false, j: sp, k: kp, days: o2 }); }
+          return ok({ ok: true, kakunin: false, shudan: false, j: [], k: [], days: {} });
+        }
+        window.TRAIN_DEMO_OKUTTA = d;   // 見本だけ: 送った中身を確かめ用に置く（本物の受け口へは何も送らない）
         var ds = d.days.map(function (x) { return x.date; }).sort();
         var ks = d.days.map(function (x) { return x.kind || d.kind; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
         ok({ ok: true, id: '90000001', date: ds[0], label: ds.map(label).join('・'), kind: ks.length === 1 ? ks[0] : 'その他', message: '【欠席連絡】' });
@@ -130,7 +207,7 @@
       if (!day.date) return n + '日付を選んでください';
       if (dup(day)) return '同じ日が2つあります';
       if (!day.kind) return n + '欠席・遅刻・早退を選んでください';
-      if (!picked(day).length) return n + '教科を選んでください';
+      if (!picked(day).length && !kyOn(day).length) return n + (kyDay(day) && kyDay(day).L.length ? '休む授業を選んでください' : '教科を選んでください');
     }
     if (!S.reason) return '理由を選んでください';
     if (S.reason === 'その他' && !$('detail').value.trim()) return '理由をお書きください';
@@ -151,7 +228,7 @@
       f.appendChild(hd);
       if (!i) { b.chips = el('div', { 'class': 'opts gap' }); f.appendChild(b.chips); }
       b.date = el('input', { type: 'date', id: 'date' + i });
-      b.date.onchange = function () { day.date = b.date.value; draw(); };
+      b.date.onchange = function () { setDate(day, b.date.value); draw(); };
       f.appendChild(b.date);
       b.dateNote = el('div', { 'class': 'note' }); f.appendChild(b.dateNote);
       card.appendChild(f);
@@ -162,13 +239,20 @@
       b.timeBox = el('div', { 'class': 'timebox' });
       b.timeLb = el('label', { 'class': 'lb top', 'for': 'time' + i });
       b.time = el('input', { type: 'time', id: 'time' + i });
-      b.time.onchange = b.time.oninput = function () { day.time = b.time.value; };
+      b.time.onchange = function () { day.time = b.time.value; kyChk(day); draw(); };   // 時刻で遅刻・早退の授業の印を替える
+      b.time.oninput = function () { day.time = b.time.value; };
       b.timeBox.appendChild(b.timeLb); b.timeBox.appendChild(b.time);
       b.timeBox.appendChild(el('div', { 'class': 'note' }, 'わかればご記入ください（空欄でもかまいません）。'));
       f.appendChild(b.timeBox);
       card.appendChild(f);
+      // 版45: この日の授業（推定。チェック済みで出す）
+      b.jgBox = el('div', { 'class': 'f' });
+      b.jgLb = el('span', { 'class': 'lb' }); b.jgBox.appendChild(b.jgLb);
+      b.jg = el('div', { 'class': 'opts' }); b.jgBox.appendChild(b.jg);
+      b.jgNote = el('div', { 'class': 'note' }); b.jgBox.appendChild(b.jgNote);
+      card.appendChild(b.jgBox);
       f = el('div', { 'class': 'f' });
-      f.appendChild(el('span', { 'class': 'lb' }, '教科（いくつでも）'));
+      b.subjLb = el('span', { 'class': 'lb' }, '教科（いくつでも）'); f.appendChild(b.subjLb);
       b.subjects = el('div', { 'class': 'opts' }); f.appendChild(b.subjects);
       card.appendChild(f);
       box.appendChild(card);
@@ -182,7 +266,7 @@
     var st = $('students');
     st.hidden = d.me.students.length < 2;
     chips(st, d.me.students, function (v) { return $('student').value.trim() === v; },
-      function (v) { $('student').value = v; S.touched.student = 1; });
+      function (v) { $('student').value = v; S.touched.student = 1; kyAsk(); });
 
     chips($('grades'), f.grades, function (v) { return S.grade === v; }, function (v) { S.grade = v; S.touched.grade = 1; trim(); });
 
@@ -192,18 +276,39 @@
     var ky = kyouka();
     S.days.forEach(function (day, i) {
       var b = S.blk[i], same = dup(day);
-      if (b.chips) chips(b.chips, quick, function (v) { return day.date === v.ymd; }, function (v) { day.date = v.ymd; });
+      if (b.chips) chips(b.chips, quick, function (v) { return day.date === v.ymd; }, function (v) { setDate(day, v.ymd); });
       b.date.min = r.min; b.date.max = r.max;
       if (b.date.value !== day.date) b.date.value = day.date;
       b.dateNote.className = 'note' + (same ? ' warn' : '');
       b.dateNote.textContent = same ? '同じ日がもう1つあります。1つにまとめてください。'
         : day.date ? label(day.date) + ' の連絡です。'
         : i ? 'この日の日付を選んでください。' : 'ほかの日は、上の欄から選んでください。';
-      chips(b.kinds, f.kinds, function (v) { return day.kind === v; }, function (v) { day.kind = v; });
+      chips(b.kinds, f.kinds, function (v) { return day.kind === v; }, function (v) { day.kind = v; kyChk(day); });
       b.timeBox.hidden = !okure(day);
       b.timeLb.textContent = day.kind === '早退' ? '早退する時刻' : '塾に着く時刻';
       if (b.time.value !== day.time) b.time.value = day.time;
-      chips(b.subjects, ky, function (k) { return day.subjects[k.v]; },
+      // 版45: この日の授業（推定）。分からない日は今までの「教科を選ぶ」形
+      var k = kyDay(day), kL = k ? k.L : [], kKo = kL.some(function (x) { return x.s === '個別'; });
+      var shiraberu = !!day.date && S.ky.busy && S.ky.name === nkey($('student').value);
+      b.jgBox.hidden = !day.date || (!k && !shiraberu);
+      b.jg.textContent = '';
+      b.jg.hidden = !kL.length;
+      kL.forEach(function (x) {
+        var on = !!day.chk[x.n], btn = el('button', { type: 'button', 'class': 'opt', 'aria-pressed': String(on) });
+        btn.appendChild(document.createTextNode((on ? '✓ ' : '') + x.n.replace(/^[小中高][1-6１-６]\s*/, '')));
+        if (x.st) btn.appendChild(el('small', null, x.st + '〜' + x.en));
+        btn.onclick = function () { if (day.chk[x.n]) delete day.chk[x.n]; else day.chk[x.n] = 1; day.jtouched = true; draw(); };
+        b.jg.appendChild(btn);
+      });
+      b.jgLb.textContent = kL.length ? 'この日の授業（休む授業に ✓）' : 'この日の授業';
+      b.jgNote.className = 'note' + (k && !kL.length ? ' warn' : '');
+      b.jgNote.textContent = shiraberu ? '授業を調べています…'
+        : kL.length ? (k.full ? '✓ の授業を連絡します。違っていたら押して外してください。'
+                              : '塾で分かった授業だけ出しています。ほかにも休む授業があれば、下の教科から選んでください。')
+        : k && k.full ? 'この日は授業が見つかりません（振替・講習のときなど）。下の教科から選んでください。'
+        : k ? 'この日の授業は、こちらでは分かりません。下の教科から選んでください。' : '';
+      b.subjLb.textContent = kL.length ? 'ほかに休む教科（あれば）' : '教科（いくつでも）';
+      chips(b.subjects, kKo ? ky.filter(function (x) { return x.v !== '個別'; }) : ky, function (k) { return day.subjects[k.v]; },
         function (k) { if (day.subjects[k.v]) delete day.subjects[k.v]; else day.subjects[k.v] = 1; });
     });
     $('addBox').hidden = max < 2;
@@ -235,9 +340,15 @@
     var body = {
       student: $('student').value.trim(), grade: S.grade,
       days: S.days.map(function (day) {
-        return { date: day.date, subjects: picked(day), kind: day.kind, time: okure(day) ? day.time : '' };
+        var d = { date: day.date, subjects: sendSubj(day), kind: day.kind, time: okure(day) ? day.time : '' };
+        var on = kyOn(day);
+        if (on.length) d.jugyou = on.map(function (x) { return x.n; });   // 版45: 確かめた授業（受け口が「授業」の列に残す）
+        return d;
       }),
-      kind: S.days[0].kind, reason: S.reason,   // kind＝1日目の項目（受け口が版39 までのときはこれが全部の日に入る） detail: S.reason === 'その他' ? $('detail').value.trim() : '',
+      // kind＝1日目の項目（受け口が版39 までのときはこれが全部の日に入る）
+      // 12/3 detail がこの注記の行の中に入っていて送られていなかった（「その他」の理由のくわしい内容が行に残らない）→ 行を分けた
+      kind: S.days[0].kind, reason: S.reason,
+      detail: S.reason === 'その他' ? $('detail').value.trim() : '',
       note: $('note').value.trim()
     };
     // 1日だけのときは前の形（date・subjects）も付ける（受け口が版22 のままでも通る）
@@ -297,12 +408,13 @@
       }
       if (res.form.grades.indexOf(S.grade) < 0) S.grade = '';
       trim();
+      kyAsk();   // 版45: 名前が入っていれば、その子の授業を聞いておく（返事を待たずに欄は使える）
       draw();
     });
   }
 
   $('go').onclick = send;
-  $('student').oninput = function () { S.touched.student = 1; if (S.data) draw(); };
+  $('student').oninput = function () { S.touched.student = 1; kyAsk(true); if (S.data) draw(); };
   $('detail').oninput = function () { if (S.data) draw(); };
   $('addDay').onclick = function () {
     if (S.busy || !S.data || S.days.length >= maxDays()) return;
