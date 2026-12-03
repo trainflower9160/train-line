@@ -16,3 +16,6 @@ main{max-width:720px}
 .st.mi{background:var(--warn-soft);color:var(--warn-ink)}
 h2.zumi{font-size:14px;line-height:22px;color:var(--sub);margin:24px 0 8px}
 a.tenpu{font-size:14px;line-height:22px;color:var(--accent-ink)}
+.login h2{font-size:18px;line-height:26px;margin:0}
+.gbtn{min-height:44px;margin-top:12px;display:flex;justify-content:center}
+.login .sub-btn{width:100%;min-height:44px;margin-top:12px}

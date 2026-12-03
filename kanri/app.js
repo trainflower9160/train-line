@@ -3,11 +3,11 @@
   // 使えるのは タブ「職員」の C列に「管理」がある職員だけ（受け口が断る）。
   // 返信は LINE 公式のチャットで（このページからは送らない＝月200通を使わない）。チャットの番号は userId と違うので、
   // ［チャットで返す］は LINE名をコピーしてチャットの一覧を開く（一覧の検索に貼る）。
-  // 版52: 同じ画面を Apps Script のページ（gas\KanriPage.html＝tools\kanri_gas.py が1つにしたもの）でも使う＝塾の Google アカウントの入り口。
-  //   そのときは window.KANRI_GAS が立ち、受け口へは google.script.run（kanriLoad・kanriSumi）で行く（LINE のログインは使わない）。
+  // 版54: 入り口は2つ。LINE の中で開いたら今までどおり LINE（職員で「管理」の人）。ブラウザで開いたら［Google でログイン］か［LINE でログイン］を選ぶ。
+  //   Google は塾のアカウントだけ（受け口の Kanri.gs の knGoogleTok_ が確かめる）。アカウントを選ぶ画面が出るので、ブラウザに Google アカウントが何個あってもよい。
   var C = window.TRAIN_CONFIG || {};
   var LIFF = C.LIFF_ID_KANRI;
-  var GAS = !!window.KANRI_GAS;
+  var GID = C.GOOGLE_ID_KANRI;
   var Q = new URLSearchParams(location.search);
   var DEMO = Q.has('demo');
   var $ = function (id) { return document.getElementById(id); };
@@ -18,7 +18,7 @@
   var MI = '未対応', SUMI = '対応済み';
   var BUN = ['すべて', 'トーク', '画面', 'そのほか'];
 
-  var S = { idToken: '', busy: '', data: null, bun: 'すべて', copied: '' };
+  var S = { idToken: '', gToken: '', busy: '', data: null, bun: 'すべて', copied: '' };
 
   function el(tag, attrs, text) {
     var e = document.createElement(tag);
@@ -40,13 +40,7 @@
   var MS = {};
   function api(action, data) {
     if (DEMO) return demo(action, data || {});
-    if (GAS) {
-      return new Promise(function (ok, ng) {
-        var run = google.script.run.withSuccessHandler(function (res) { MS = res || {}; ok(res); }).withFailureHandler(ng);
-        if (action === 'uload') run.kanriLoad(); else run.kanriSumi(data || {});
-      });
-    }
-    var body = Object.assign({ action: action, idToken: S.idToken }, data || {});
+    var body = Object.assign(S.gToken ? { action: action, gToken: S.gToken } : { action: action, idToken: S.idToken }, data || {});
     return fetch(C.API_URL, {
       method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (res) { MS = res || {}; return res; });
@@ -93,7 +87,7 @@
 
   // ---- 返信（チャット） ----
   var TENOBE = '下の枠の名前を選んでコピーし（スマホは長押し・PC は Ctrl+C）、チャットの一覧の検索に貼ってください。';
-  // 古い形のコピー（Apps Script のページの中では navigator.clipboard が断られることがあるため）
+  // 古い形のコピー（navigator.clipboard が断られるブラウザ・枠の中があるため）
   function copyOld(name) {
     var t = el('textarea');
     t.value = name; t.setAttribute('readonly', ''); t.style.position = 'absolute'; t.style.left = '-9999px';
@@ -212,7 +206,12 @@
   }
 
   function fail(res, head) {
-    if (res.relogin && !DEMO && !GAS && !liff.isInClient()) { liff.logout(); location.reload(); return; }
+    if (res.relogin && S.gToken) {   // Google の証明の期限切れ（1時間）など → ログインからやり直す
+      S.gToken = ''; S.data = null; draw();
+      showLogin('ng', 'ログインし直してください', res.error || '');
+      return;
+    }
+    if (res.relogin && !DEMO && !liff.isInClient()) { liff.logout(); location.reload(); return; }
     if (res.staff === false) { S.data = null; draw(); say('ng', '開けません', res.error || ''); return; }
     say('ng', head, res.error || '通信に失敗しました。電波のよい所でもう一度お試しください。');
   }
@@ -257,12 +256,47 @@
     }, function () { S.busy = ''; fail({}, '送れませんでした'); draw(); });
   }
 
+  // ---- ログイン（ブラウザで開いたとき） ----
+  // Google の部品（gsi/client）は async で来るので、来るまで少し待つ
+  function waitGis(cb, n) {
+    if (window.google && google.accounts && google.accounts.id) return cb(true);
+    if ((n || 0) > 50) return cb(false);
+    setTimeout(function () { waitGis(cb, (n || 0) + 1); }, 100);
+  }
+  function onGoogle(r) {
+    if (!r || !r.credential) { say('ng', 'Google でログインできませんでした', 'もう一度お試しください。'); return; }
+    S.gToken = r.credential;
+    $('login').hidden = true;
+    say('wait', '読み込んでいます…', '');
+    load(Date.now()).then(function () { H.show(); });
+  }
+  function showLogin(kind, head, body) {
+    $('login').hidden = false;
+    say(kind || '', head || '', body || '');
+    $('linebtn').onclick = function () {
+      if (DEMO) { $('login').hidden = true; load(Date.now()); return; }
+      liff.login({ redirectUri: location.href });
+    };
+    var box = $('gbtn');
+    if (!GID) { box.hidden = true; return; }
+    if (box.childNodes.length) return;   // ボタンはもう出ている
+    waitGis(function (ok) {
+      if (!ok) { box.appendChild(el('p', { 'class': 'note warn' }, '△ Google のログインの部品を読み込めませんでした。開き直すか、LINE でログインしてください。')); return; }
+      google.accounts.id.initialize({ client_id: GID, callback: DEMO ? function () { onGoogle({ credential: 'demo' }); } : onGoogle,
+                                      auto_select: false, cancel_on_tap_outside: true, use_fedcm_for_button: true });
+      google.accounts.id.renderButton(box, { type: 'standard', theme: 'outline', size: 'large', text: 'signin_with',
+                                             shape: 'rectangular', locale: 'ja', width: 280 });
+    });
+  }
+
   if (C.LABEL) { $('label').textContent = C.LABEL; $('label').hidden = false; }
-  if (GAS && !DEMO) { H.mark('この画面'); load(Date.now()).then(function () { H.show(); }); return; }
   if (!DEMO && (!LIFF || !C.API_URL)) { say('ng', '準備中です', 'この画面はまだ設定が済んでいません。'); return; }
   H.mark('この画面');
+  if (DEMO && Q.get('demo') === 'login') { showLogin(); return; }
   if (DEMO) { load(Date.now()).then(function () { H.show(); }); return; }
   liff.init({ liffId: LIFF }).then(function () {
+    // LINE の中では今までどおり LINE。ブラウザでは、LINE でログインして戻ってきたときだけ LINE、ほかは選んでもらう
+    if (!liff.isInClient() && !liff.isLoggedIn()) { showLogin(); return; }
     if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     S.idToken = liff.getIDToken();
     H.mark('LINE の確かめ');
