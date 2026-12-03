@@ -633,43 +633,20 @@
       : res.asof + ' 時点。LINE のフォームで届いた分です（電話の連絡は入っていません）。';
     $('kyouBox').hidden = false;
   }
-  // 版33（12/1 ユーザー「今日の欠席が開くのが遅い」→「両方」）: 今日開いた分があれば、受け口の返事を待たずに出して「確かめています」と添える。
-  // 返事が来たら差し替える。前の日に開いた分は出さない（今日・明日の並びが変わるので）
+  // 12/3 夜（スマホの確かめで、職員から外した LINE に前回の分が1〜2秒出た → ユーザー「今日の欠席だけ直す」）:
+  // 生徒の名前が出るので、今日の欠席は端末に覚えない・前回の分を出さない。受け口が職員と確かめてから出す（版33 の「前回の分」はやめた）。
+  // 代講・遅刻・早退の欄（本人の担当だけ）は前回の分を出すまま。
   var KEEP_KYOU = KEEP + '.kyou';
-  // 版43（12/2 セキュリティの検証）: 前の日に開いた今日の欠席は、どの画面を開いたときでも消す（出さないだけで端末に残っていた）
+  // 版33〜版54 の画面が端末に残した分は、どの画面を開いたときでも消す
   function kyouFurui() {
-    try {
-      var o = JSON.parse(localStorage.getItem(KEEP_KYOU) || 'null');
-      if (o && !(Array.isArray(o.days) && o.days[0] && o.days[0].date === ymd(new Date()))) localStorage.removeItem(KEEP_KYOU);
-    } catch (e) { try { localStorage.removeItem(KEEP_KYOU); } catch (e2) {} }
-  }
-  function kyouOmoidasu(t) {
-    try {
-      var o = JSON.parse(localStorage.getItem(KEEP_KYOU) || 'null');
-      if (o && Array.isArray(o.days) && o.days.length === 2 && o.days[0] && o.days[0].date === t &&
-          o.days.every(function (d) { return d && Array.isArray(d.items) && typeof d.label === 'string'; })) return o;
-    } catch (e) {}
-    return null;
+    try { localStorage.removeItem(KEEP_KYOU); } catch (e) {}
   }
   function startKyou() {
     $('reload').disabled = true;
-    var mae = kyouOmoidasu(ymd(new Date())), had = !!mae;
-    if (had) {
-      say('', '', '');
-      drawKyou({ days: mae.days, asof: String(mae.asof || '') }, true);
-      H.mark('前回の分を出す'); H.show();
-    }
     return api('skyou').then(function (res) {
       H.mark('受け口' + naka() + (res && res.oboe ? '（受け口の覚え）' : '')); H.show();
       $('reload').disabled = false;
-      if (!res.ok) {
-        if (had && res.staff !== false) {   // 電波・混雑: 前回の分は残し、確かめられなかったと言う
-          $('kyouNote').textContent = String(mae.asof || '') + ' に開いたときの分です。新しい連絡を確かめられませんでした（下の「読み込み直す」でもう一度）。';
-          return fail(res, '新しい内容を確かめられませんでした');
-        }
-        return fail(res, '読み込めませんでした');
-      }
-      try { localStorage.setItem(KEEP_KYOU, JSON.stringify({ days: res.days, asof: res.asof })); } catch (e) {}
+      if (!res.ok) return fail(res, '読み込めませんでした');
       say('', '', '');
       drawKyou(res);
     });
