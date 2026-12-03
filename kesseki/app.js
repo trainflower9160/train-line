@@ -93,6 +93,18 @@
     if (!res || !res.kakunin || S.ky.name !== nkey($('student').value)) return false;
     return !Object.keys(res.days || {}).some(function (d) { return (res.days[d] || []).some(function (x) { return x.s === '個別'; }); });
   }
+  // 版51（12/3 ユーザー「日付から曜日を把握して、それのみ表示」→「写しの中だけ絞る」）: 写しの中の日は、その学年のその日の集団の教科だけ出す
+  //   （受け口 kyotei の g＝学年×日付の教科。名前が合わなくても来る）。「個別」は名前で（kobetsuNashi）・「その他」（振替など）はいつも出す。
+  //   写しの外の日（講習のころ）・学年が「その他」かまだ・受け口が古い（g が無い）ときは null＝学年の教科を全部
+  function gakuKey(s) {
+    var m = String(s || '').match(/^([小中高])[学校]([１-６1-6])年$/);
+    return m ? m[1] + ('１２３４５６'.indexOf(m[2]) >= 0 ? '１２３４５６'.indexOf(m[2]) + 1 : m[2]) : '';
+  }
+  function gakuHi(day) {
+    var g = S.ky.res && S.ky.res.g, gk = gakuKey(S.grade);
+    if (!g || !g.r || g.r.length !== 2 || !gk || !day.date || day.date < g.r[0] || day.date > g.r[1]) return null;
+    return ((g.d || {})[day.date] || {})[gk] || [];
+  }
   // 学年を替えたとき: その学年に無い教科の選びを外す
   function trim() {
     var ok = {};
@@ -178,6 +190,15 @@
         if (action === 'kyotei') {
           if (Q.get('demo') === 'furui') return ok({ ok: false, error: '分からない依頼です' });
           var nm = nkey(d.student), sp = [plus(today, -3), plus(today, 18)], kp = [plus(today, -7), plus(today, 80)];
+          // 版51 の見本: g＝学年×日付の集団の教科（写しの幅＝sp）。中3・中2 を曜日で決め、今日は数学・明日は英語を足す（山田 太郎の ✓ と合わせる）
+          var G = { r: sp, d: {} }, YO = { 中3: ['', '英語', '数学（算数）', '国語', '数学（算数）', '英語', '理科・社会'], 中2: ['', '数学（算数）', '英語', '', '', '国語', '理科・社会'] };
+          for (var di = -3; di <= 18; di++) {
+            var dd = plus(today, di), w = toDate(dd).getDay();
+            G.d[dd] = {};
+            Object.keys(YO).forEach(function (k) { if (YO[k][w]) G.d[dd][k] = YO[k][w].split('・'); });
+          }
+          [[today, '数学（算数）'], [plus(today, 1), '英語']].forEach(function (a) { var x = G.d[a[0]].中3 = G.d[a[0]].中3 || []; if (x.indexOf(a[1]) < 0) x.push(a[1]); });
+          if (Q.get('demo') !== 'furui') { var ok0 = ok; ok = function (o) { o.g = G; ok0(o); }; }
           if (nm === '山田太郎' && Q.get('demo') !== 'kara') return ok({ ok: true, kakunin: true, shudan: true, j: sp, k: kp, days: (function () {
             var o = {};
             o[today] = [{ t: '個別 英語 17:00〜18:20', s: '個別', n: '個別 英語', st: '17:00', en: '18:20' },
@@ -263,6 +284,7 @@
       f = el('div', { 'class': 'f' });
       b.subjLb = el('span', { 'class': 'lb' }, '教科（いくつでも）'); f.appendChild(b.subjLb);
       b.subjects = el('div', { 'class': 'opts' }); f.appendChild(b.subjects);
+      b.subjNote = el('div', { 'class': 'note' }); f.appendChild(b.subjNote);
       card.appendChild(f);
       box.appendChild(card);
       return b;
@@ -318,9 +340,15 @@
         : k ? 'この日の授業は、こちらでは分かりません。下の教科から選んでください。' : '';
       b.subjLb.textContent = kL.length ? 'ほかに休む教科（あれば）' : '教科（いくつでも）';
       // 「個別」を出さない: この日の ✓ に個別がある／名前で個別の予定が見つからない（選んである「個別」は残す）
-      var noKo = kKo || (kobetsuNashi() && !day.subjects['個別']);
-      chips(b.subjects, noKo ? ky.filter(function (x) { return x.v !== '個別'; }) : ky, function (k) { return day.subjects[k.v]; },
+      var noKo = kKo || (kobetsuNashi() && !day.subjects['個別']), gh = gakuHi(day);
+      var list = noKo ? ky.filter(function (x) { return x.v !== '個別'; }) : ky;
+      // 写しの中の日は、その日のその学年の集団の教科＋個別＋その他だけ（選んである教科は残す）
+      if (gh) list = list.filter(function (x) { return x.v === '個別' || x.v === 'その他' || gh.indexOf(x.v) >= 0 || day.subjects[x.v]; });
+      chips(b.subjects, list, function (k) { return day.subjects[k.v]; },
         function (k) { if (day.subjects[k.v]) delete day.subjects[k.v]; else day.subjects[k.v] = 1; });
+      b.subjNote.hidden = !gh;
+      b.subjNote.textContent = !gh ? '' : gh.length ? label(day.date) + ' の' + S.grade + 'の授業の教科です。振替などのときは「その他」を選んでください。'
+        : label(day.date) + ' は' + S.grade + 'の集団の授業がありません。振替などのときは「その他」を選んでください。';
     });
     $('addBox').hidden = max < 2;
     $('addDay').disabled = S.busy || S.days.length >= max;
