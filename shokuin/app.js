@@ -145,7 +145,11 @@
           tantou: nashi ? {} : { '月': ['中２数学', '高１数学'].concat(Q.get('han') === '2' ? ['足した講座'] : []), '火': ['中３数学Ｒ'], '水': ['中１数学', '高２数学', '中２見本　数'],
                                  '木': ['中３数学Ｔ'], '金': ['中１英語'], '土': ['中３理科Ｔ', '中３理科Ｒ'] },
           asof: '時点 見本', form: { maxKoma: 8, maxDays: DEMO_KIND === 'ichinichi' ? 0 : 7, souji: DEMO_KIND !== 'ichinichi', riyuuMax: DEMO_KIND === 'ichinichi' ? 0 : 500, chikoku: DEMO_KIND !== 'ichinichi', soutai: DEMO_KIND !== 'ichinichi' && DEMO_KIND !== 'chikoku' },
-          range: { today: today, min: today, max: plus(today, 90) }
+          range: { today: today, min: today, max: plus(today, 90) },
+          // 12/3 有給の見本（?yukyu=0＝残0の人＝欄が出ない・?yukyu=1＝残1日）。2日は30日後に失効・残りは300日後
+          yukyu: Q.get('yukyu') === '0' || DEMO_KIND === 'ichinichi' ? null : Q.get('yukyu') === '1'
+            ? { nokori: 1, grants: [{ from: plus(today, -60), to: plus(today, 300), n: 1 }], pending: [] }
+            : { nokori: 3, grants: [{ from: plus(today, -300), to: plus(today, 30), n: 2 }, { from: plus(today, -60), to: plus(today, 300), n: 1 }], pending: [] }
         });
         if (action === 'daikou' && (d.kind === 'chikoku' || d.kind === 'soutai')) {   // ?demo=chikoku＝早退を受けない前の受け口（版37 まで）
           var so = d.kind === 'soutai';
@@ -155,14 +159,16 @@
         }
         if (action === 'daikou') {
           var ds = (d.days || [{ date: d.date, koma: d.koma, tegaki: d.tegaki }]).map(function (x) {
-            return { date: x.date, label: label(x.date), souji: x.souji === true,
+            return { date: x.date, label: label(x.date), souji: x.souji === true, yukyu: x.yukyu === true,
                      koma: (x.koma || []).concat(x.tegaki ? [x.tegaki] : []).concat(x.souji === true ? [SOUJI] : []) };
           }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+          demo.last = d;   // 試験で送った中身を見る
           return ok({ ok: true, id: 'D0001', date: ds[0].date, days: ds, shirase: 1,
                       souji: ds.filter(function (x) { return x.souji; }).length,
+                      yukyu: ds.filter(function (x) { return x.yukyu; }).length,
                       label: ds.map(function (x) { return x.label; }).join('・'),
                       koma: ds.reduce(function (a, x) { return a.concat(x.koma); }, []),
-                      message: '【代講のお願い】' + ds.map(function (x) { return x.label + ' ' + x.koma.join('・'); }).join('／') + '（見本）' });
+                      message: '【代講のお願い】' + ds.map(function (x) { return x.label + ' ' + (x.koma.length ? x.koma.join('・') + (x.yukyu ? '（有給）' : '') : '有給'); }).join('／') + '（見本）' });
         }
         if (action === 'skyou') return ok({
           ok: true, staff: true, asof: '10:00',
@@ -249,7 +255,54 @@
   }
   function ownKoma(day) { return day.date ? (S.data.tantou[youbi(day.date)] || []) : []; }
   function picked(day) { return ownKoma(day).filter(function (k) { return day.koma[k]; }); }
-  function setDate(day, v) { if (day.date !== v) day.koma = {}; day.date = v; }
+  function setDate(day, v) {
+    if (day.date !== v) day.koma = {};
+    day.date = v;
+    if (day.yukyu) { if (ykLeft(day) < 1) day.yukyu = false; else ykZenbu(day); }   // 有給の日は、選び直した曜日の担当を全部選び直す
+  }
+  // ---- 有給（12/3 ユーザー「有給回数が0の場合は表示されなくて、1でもあれば表示」）----
+  // 受け口が yukyu（今日使える残が1日以上の人だけ。{nokori, grants:[{from, to, n}], pending}）を返すときだけ、日ごとに「この日は有給を使う」を出す。
+  // 有給の日は1日お休み＝その曜日の担当は全部代講（外せない）・掃除の当番なら掃除も（着手前の1枚の答え「その日は全部代講」）
+  function yk() { return (S.data && S.data.yukyu && +S.data.yukyu.nokori >= 1) ? S.data.yukyu : null; }
+  // 割り当て（受け口の sYukyuWari_ と同じ）: 日付の順に、その日に使える付与のうち失効の早いものから1日ずつ
+  function ykWari(dates) {
+    var y = yk(), ok = {};
+    var g = ((y && y.grants) || []).map(function (x) { return { from: x.from, to: x.to, n: +x.n || 0 }; })
+      .sort(function (a, b) { return a.to !== b.to ? (a.to < b.to ? -1 : 1) : (a.from < b.from ? -1 : 1); });
+    dates.slice().sort().forEach(function (d) {
+      ok[d] = false;
+      for (var i = 0; i < g.length; i++) if (g[i].n > 0 && g[i].from <= d && d < g[i].to) { g[i].n--; ok[d] = true; break; }
+    });
+    return { ok: ok, g: g };
+  }
+  function ykPending() { var p = (yk() || {}).pending; return Array.isArray(p) ? p : []; }
+  function hasYukyu(day) { return !!yk() && !!day.yukyu; }
+  // この日に使える残（受付済みの日と、ほかに「有給を使う」にした日を割り当てたあとの、この日に使える分）
+  function ykLeft(day) {
+    if (!day.date) return 0;
+    var others = S.days.filter(function (x) { return x !== day && hasYukyu(x) && x.date; }).map(function (x) { return x.date; });
+    var n = 0;
+    ykWari(ykPending().concat(others)).g.forEach(function (g) { if (g.from <= day.date && day.date < g.to) n += g.n; });
+    return n;
+  }
+  // 全部の「有給を使う」の日を割り当てられるか（割り当てられない日を返す。無ければ ''）
+  function ykNG() {
+    var ds = S.days.filter(function (x) { return hasYukyu(x) && x.date; }).map(function (x) { return x.date; });
+    var w = ykWari(ykPending().concat(ds));
+    for (var i = 0; i < ds.length; i++) if (!w.ok[ds[i]]) return ds[i];
+    return '';
+  }
+  function ykZenbu(day) {
+    day.koma = {};
+    ownKoma(day).forEach(function (k) { day.koma[k] = 1; });
+    if (canSouji()) day.souji = true;
+  }
+  function ykTap(day) {
+    if (day.yukyu) { day.yukyu = false; return; }
+    if (!day.date || ykLeft(day) < 1) return;
+    day.yukyu = true; ykZenbu(day);
+  }
+  function ykAll() { return S.days.length > 0 && S.days.every(hasYukyu); }
   function komaN(day) { return picked(day).length + (day.tegaki.trim() ? 1 : 0); }
   // 掃除（12/1）: 受け口が form.souji を返すときだけ「掃除」のボタンを出す（前の受け口は souji を読まずに捨てるので、出さない）
   function canSouji() { return !!(S.data.form || {}).souji; }
@@ -265,9 +318,10 @@
       if (!d.date) return at + '日付を選んでください';
       if (d.date < r.min || d.date > r.max) return many ? (i + 1) + '日目の日付は選べません' : 'この日付は選べません';
       if (dup(d)) return '同じ日が2つあります';
-      if (!itemN(d)) return at + (canSouji() ? '授業か掃除を選んでください' : '授業を選んでください');
+      if (hasYukyu(d) && ykNG() === d.date) return at + '有給が残っていません';
+      if (!itemN(d) && !hasYukyu(d)) return at + (canSouji() ? '授業か掃除を選んでください' : '授業を選んでください');
     }
-    if (!$('reason').value.trim()) return '理由・申し送り事項を書いてください';
+    if (!$('reason').value.trim() && !ykAll()) return '理由・申し送り事項を書いてください';   // 有給の日だけなら理由はいらない
     return '';
   }
   // ---- 遅刻の連絡（12/2 版35。受け口が form.chikoku を返すときだけ、上に「代講をお願いする／遅刻を知らせる」の切り替えを出す） ----
@@ -347,6 +401,7 @@
         var w = el('div', { 'class': 'f' });
         w.appendChild(el('span', { 'class': 'lb' }, 'お願いする人'));
         w.appendChild(el('div', { 'class': 'who' }, S.data.me.name + ' 先生'));
+        if (yk()) w.appendChild(el('div', { 'class': 'note', id: 'ykSum' }, '有給の残り ' + yk().nokori + '日'));   // 12/3 残が0の人には出さない
         card.appendChild(w);
       }
       hd.appendChild(el('label', { 'class': 'lb', 'for': 'date' + i }, '代講してほしい日' + (many ? '（' + (i + 1) + '日目）' : '')));
@@ -362,6 +417,12 @@
       f.appendChild(b.date);
       b.dateNote = el('div', { 'class': 'note' }); f.appendChild(b.dateNote);
       card.appendChild(f);
+      // 12/3 有給の欄（受け口が yukyu を返す人だけ。残が0の人には出さない）
+      b.ykBox = el('div', { 'class': 'f' });
+      b.ykBox.appendChild(el('span', { 'class': 'lb' }, '有給'));
+      b.ykOpts = el('div', { 'class': 'opts' }); b.ykBox.appendChild(b.ykOpts);
+      b.ykNote = el('div', { 'class': 'note' }); b.ykBox.appendChild(b.ykNote);
+      card.appendChild(b.ykBox);
       f = el('div', { 'class': 'f' });
       b.komaLb = el('span', { 'class': 'lb' }, '授業'); f.appendChild(b.komaLb);
       b.koma = el('div', { 'class': 'opts' }); f.appendChild(b.koma);
@@ -392,19 +453,38 @@
       b.dateNote.textContent = same ? '同じ日がもう1つあります。1つにまとめてください。'
         : day.date ? label(day.date) + (canSouji() ? 'の代講をお願いします。' : 'の授業をお願いします。')
         : i ? 'この日の日付を選んでください。' : 'ほかの日は、上の欄から選んでください。';
-      var sj = canSouji();
+      var sj = canSouji(), Y = yk(), yu = hasYukyu(day), left = ykLeft(day);
+      // 12/3 有給の欄: 残のある日だけ「この日は有給を使う」を出す（押すとその日の担当〈と掃除〉が全部選ばれて外せなくなる）
+      b.ykBox.hidden = !Y;
+      if (Y) {
+        chips(b.ykOpts, (day.date && left >= 1) || yu ? ['この日は有給を使う'] : [], function () { return yu; }, function () { ykTap(day); });
+        var ykng = yu && ykNG() === day.date;
+        b.ykNote.className = 'note' + (ykng ? ' warn' : '');
+        b.ykNote.textContent = !day.date ? '有給を使う日は、日付を選んでから「この日は有給を使う」を押してください。'
+          : ykng ? 'この日に使える有給が残っていません。「この日は有給を使う」を外してください。'
+          : yu ? 'この日は1日お休み（有給）です。勤務表には塾が記入します。使ったあとの残り ' + (left - 1) + '日。'
+          : left >= 1 ? 'この日に使える有給の残り ' + left + '日。'
+          : 'この日に使える有給はありません。';
+      }
       b.komaLb.textContent = (sj ? '授業・掃除' : '授業') + (day.date ? '（' + youbi(day.date) + '曜のあなたの担当・いくつでも）' : '');
       b.koma.hidden = !own.length && !sj;
       chips(b.koma, sj ? own.concat([SOUJI_OPT]) : own, function (v) { return v === SOUJI_OPT ? day.souji : day.koma[v]; },
         function (v) {
+          if (yu) return;   // 有給の日は全部代講（外せない）
           if (v === SOUJI_OPT) day.souji = !day.souji;
           else if (day.koma[v]) delete day.koma[v];
           else if (picked(day).length < (d.form.maxKoma || 8)) day.koma[v] = 1;
         });
-      b.komaNote.textContent = (!day.date ? '先に日付を選ぶと、その曜日のあなたの担当が出ます。'
+      b.komaNote.textContent = yu ? '有給の日なので、' + (own.length ? youbi(day.date) + '曜の担当' + (sj ? 'と掃除' : '') + 'は全部代講になります（外せません）。'
+          : (sj ? '掃除は代わってもらいます。' : '') + youbi(day.date) + '曜のあなたの担当は、塾の表にありません。ほかに授業があれば下の欄に書いてください。')
+        : (!day.date ? '先に日付を選ぶと、その曜日のあなたの担当が出ます。'
         : own.length ? '' : youbi(day.date) + '曜のあなたの担当は、塾の表にありません。授業は下の欄に書いてください。') +
         (sj ? '掃除を代わってほしい日は「掃除」を押してください（掃除だけでも送れます）。' : '');
     });
+    if ($('ykSum') && yk()) $('ykSum').textContent = '有給の残り ' + yk().nokori + '日' +
+      (S.days.some(hasYukyu) ? '（このお願いで ' + S.days.filter(hasYukyu).length + '日使う）' : '');
+    $('reasonNote').textContent = ykAll() ? '有給の日は理由はいりません。代講する先生に伝えたいことがあれば書いてください。'
+      : '代講する先生に伝えたいことがあれば書いてください。';
     $('addBox').hidden = max < 2;
     $('addDay').disabled = S.busy || S.days.length >= max;
     $('addNote').textContent = S.days.length >= max ? '1回に送れるのは ' + max + ' 日までです。'
@@ -418,11 +498,13 @@
   function drawGo() {
     if (!S.data) return;
     var late = isLate(), miss = late ? lateMissing() : missing(), go = $('go'), n = S.days.reduce(function (a, x) { return a + komaN(x); }, 0), sn = S.days.filter(hasSouji).length;
+    var yn = S.days.filter(hasYukyu).length, w = what(n, sn);
+    var naiyou = (w ? w + 'の代講' : '') + (yn ? (w ? '・' : '') + '有給' + (S.days.length > 1 ? ' ' + yn + '日' : '') : '') + 'をお願いする';   // 12/3 有給
     go.disabled = S.busy;
     go.className = 'go' + (miss && !S.busy ? ' off' : '');
     go.textContent = S.busy ? '送っています…' : miss ? miss
       : late ? label(S.late.date) + ' ' + tsuku(S.late.time) + KW().go
-      : S.days.length > 1 ? S.days.length + '日・' + what(n, sn) + 'の代講をお願いする' : label(S.days[0].date) + ' ' + what(n, sn) + 'の代講をお願いする';
+      : S.days.length > 1 ? S.days.length + '日・' + naiyou : label(S.days[0].date) + ' ' + naiyou;
   }
   // 先生のトークに1行残す（その返信として「受け付けました」が届く。通数を使わない）
   function tell(text) {
@@ -438,6 +520,7 @@
     var days = S.days.map(function (x) {
       var o = { date: x.date, koma: picked(x), tegaki: x.tegaki.trim() };
       if (hasSouji(x)) o.souji = true;
+      if (hasYukyu(x)) o.yukyu = true;   // 12/3 有給（受け口が残とその日の担当を確かめ直す）
       return o;
     });
     var body = { days: days, reason: $('reason').value.trim() };   // 理由・申し送り事項は1つの欄（12/1 版26）
@@ -450,10 +533,18 @@
       if (!res.ok) { fail(res); if (res.staff !== false) drawDaikou(); return; }
       S.days = [newDay()]; S.blk = []; $('reason').value = '';
       return tell(res.message).then(function (sent) {
-        var nd = (res.days || []).length || 1, rs = +res.souji || 0;
+        var nd = (res.days || []).length || 1, rs = +res.souji || 0, ry = +res.yukyu || 0, w2 = what(res.koma.length - rs, rs);
         H.add('送信: 受け口 ' + H.sec(t2 - t1) + naka() + ' → トークへ ' + H.sec(Date.now() - t2));
-        say('ok', (nd > 1 ? nd + '日ぶん' : res.label) + 'の代講のお願いを送りました（' + what(res.koma.length - rs, rs) + '・受付番号 ' + res.id + '）',
-          (sent ? 'トークに受付のお知らせが届きます。' : '') + '続けて別のお願いをするときは、日付を選び直して送ってください。');
+        say('ok', (nd > 1 ? nd + '日ぶん' : res.label) + 'の代講のお願いを送りました（' + (w2 ? w2 + '・' : '') + (ry ? '有給 ' + ry + '日・' : '') + '受付番号 ' + res.id + '）',
+          (sent ? 'トークに受付のお知らせが届きます。' : '') + (ry ? '有給は塾が勤務表に記入します。取り消したいときは塾にご連絡ください。' : '') +
+          '続けて別のお願いをするときは、日付を選び直して送ってください。');
+        // 12/3 使った分を残から引いておく（次に開いたときは受け口の数で出し直す）
+        if (ry && S.data.yukyu) {
+          var Yd = S.data.yukyu, today = S.data.range.today, nk = 0;
+          Yd.pending = ykPending().concat((res.days || []).filter(function (x) { return x.yukyu; }).map(function (x) { return x.date; }));
+          ykWari(Yd.pending).g.forEach(function (g) { if (g.from <= today && today < g.to) nk += g.n; });
+          Yd.nokori = nk; S.blk = [];
+        }
         drawDaikou();
       });
     }).catch(function () { S.busy = false; fail({}); drawDaikou(); });
