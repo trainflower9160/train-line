@@ -3,8 +3,11 @@
   // 使えるのは タブ「職員」の C列に「管理」がある職員だけ（受け口が断る）。
   // 返信は LINE 公式のチャットで（このページからは送らない＝月200通を使わない）。チャットの番号は userId と違うので、
   // ［チャットで返す］は LINE名をコピーしてチャットの一覧を開く（一覧の検索に貼る）。
+  // 版52: 同じ画面を Apps Script のページ（gas\KanriPage.html＝tools\kanri_gas.py が1つにしたもの）でも使う＝塾の Google アカウントの入り口。
+  //   そのときは window.KANRI_GAS が立ち、受け口へは google.script.run（kanriLoad・kanriSumi）で行く（LINE のログインは使わない）。
   var C = window.TRAIN_CONFIG || {};
   var LIFF = C.LIFF_ID_KANRI;
+  var GAS = !!window.KANRI_GAS;
   var Q = new URLSearchParams(location.search);
   var DEMO = Q.has('demo');
   var $ = function (id) { return document.getElementById(id); };
@@ -37,6 +40,12 @@
   var MS = {};
   function api(action, data) {
     if (DEMO) return demo(action, data || {});
+    if (GAS) {
+      return new Promise(function (ok, ng) {
+        var run = google.script.run.withSuccessHandler(function (res) { MS = res || {}; ok(res); }).withFailureHandler(ng);
+        if (action === 'uload') run.kanriLoad(); else run.kanriSumi(data || {});
+      });
+    }
     var body = Object.assign({ action: action, idToken: S.idToken }, data || {});
     return fetch(C.API_URL, {
       method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body)
@@ -83,15 +92,26 @@
   }
 
   // ---- 返信（チャット） ----
+  var TENOBE = '下の枠の名前を選んでコピーし（スマホは長押し・PC は Ctrl+C）、チャットの一覧の検索に貼ってください。';
+  // 古い形のコピー（Apps Script のページの中では navigator.clipboard が断られることがあるため）
+  function copyOld(name) {
+    var t = el('textarea');
+    t.value = name; t.setAttribute('readonly', ''); t.style.position = 'absolute'; t.style.left = '-9999px';
+    document.body.appendChild(t);
+    t.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(t);
+    return ok;
+  }
   function copyName(name) {
     S.copied = name;
     var done = function () { say('ok', '「' + name + '」をコピーしました', 'チャットの一覧の上の検索に貼って、トークを開いてください。'); };
+    var dame = function () { if (copyOld(name)) { done(); return; } say('wait', 'コピーできませんでした', TENOBE); draw(); };
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        return navigator.clipboard.writeText(name).then(done, function () { say('wait', 'コピーできませんでした', '下の枠の名前を長押ししてコピーし、チャットの一覧の検索に貼ってください。'); draw(); });
-      }
+      if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(name).then(done, dame);
     } catch (e) { /* 下へ */ }
-    say('wait', 'コピーできませんでした', '下の枠の名前を長押ししてコピーし、チャットの一覧の検索に貼ってください。');
+    dame();
     return Promise.resolve();
   }
   function openChat(it) {
@@ -192,7 +212,7 @@
   }
 
   function fail(res, head) {
-    if (res.relogin && !DEMO && !liff.isInClient()) { liff.logout(); location.reload(); return; }
+    if (res.relogin && !DEMO && !GAS && !liff.isInClient()) { liff.logout(); location.reload(); return; }
     if (res.staff === false) { S.data = null; draw(); say('ng', '開けません', res.error || ''); return; }
     say('ng', head, res.error || '通信に失敗しました。電波のよい所でもう一度お試しください。');
   }
@@ -238,6 +258,7 @@
   }
 
   if (C.LABEL) { $('label').textContent = C.LABEL; $('label').hidden = false; }
+  if (GAS && !DEMO) { H.mark('この画面'); load(Date.now()).then(function () { H.show(); }); return; }
   if (!DEMO && (!LIFF || !C.API_URL)) { say('ng', '準備中です', 'この画面はまだ設定が済んでいません。'); return; }
   H.mark('この画面');
   if (DEMO) { load(Date.now()).then(function () { H.show(); }); return; }
