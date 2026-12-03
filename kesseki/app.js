@@ -16,7 +16,7 @@
   //   保護者が確かめて送る（推定を黙って使わない＝出欠欄の✕△が教科で入り、外れると別の授業に✕が付くため）。分からない日は今までの「教科を選ぶ」形
   var S = { idToken: '', data: null, ready: false, touched: {}, grade: '', days: [newDay()], blk: [], reason: '', busy: false,
             ky: { name: '', res: null, busy: false, seq: 0 } };
-  function newDay(kind) { return { date: '', subjects: {}, kind: kind || '', time: '', chk: {}, jtouched: false, hoka: false }; }
+  function newDay(kind) { return { date: '', subjects: {}, kind: kind || '', time: '', chk: {}, jtouched: false }; }
   function okure(day) { return day.kind === '遅刻' || day.kind === '早退'; }
 
   // ---- 授業の推定（版45） ----
@@ -53,7 +53,7 @@
     var name = $('student').value.trim();
     if (nkey(name) === S.ky.name && (S.ky.res || S.ky.busy)) return;
     S.ky = { name: nkey(name), res: null, busy: !!name, seq: S.ky.seq + 1 };
-    S.days.forEach(function (d) { d.jtouched = false; d.chk = {}; d.hoka = false; });
+    S.days.forEach(function (d) { d.jtouched = false; d.chk = {}; });
     if (!name || !S.ready) { S.ky.busy = false; return; }
     var seq = S.ky.seq;
     kyTimer = setTimeout(function () {
@@ -85,14 +85,13 @@
     var sansuu = /^小学/.test(g) ? '算数' : /^(中学|高校)/.test(g) ? '数学' : '';
     return list.map(function (v) { return { text: v === '数学（算数）' && sansuu ? sansuu : v, v: v }; });
   }
-  // 12/3（受け口は版45 のまま）: その子の教科＝推定の返事にある授業の教科（集団＝生徒のクラス・個別＝個別の予定から、受け付ける日の幅のぶん）。
-  //   教科を選ぶ欄は、まずこれだけを出す（写しの外の日＝講習のときも）。講習だけで取る教科などに備え「ほかの教科」で全部を開ける（day.hoka）。
-  //   推定の無い名前・授業が1つも見つからないときは null＝今までどおり学年の教科を全部
-  function mine() {
-    var res = S.ky.res, set = {};
-    if (!res || !res.kakunin || S.ky.name !== nkey($('student').value)) return null;
-    Object.keys(res.days || {}).forEach(function (d) { (res.days[d] || []).forEach(function (x) { if (x.s) set[x.s] = 1; }); });
-    return Object.keys(set).length ? set : null;
+  // 12/3 ユーザー「名前は個別のみの運用」: 教科を選ぶ欄の集団の教科は学年のまま全部（結びでは絞らない）。名前で決めるのは「個別」を出すかだけ。
+  //   推定がある（名前が塾の名前と合う）のに、その子の個別の予定が1つも見つからない＝true（「個別」を出さない）。
+  //   推定が無い名前・受け口が古いときは false＝今までどおり「個別」も出す（受け口は版45 のまま）
+  function kobetsuNashi() {
+    var res = S.ky.res;
+    if (!res || !res.kakunin || S.ky.name !== nkey($('student').value)) return false;
+    return !Object.keys(res.days || {}).some(function (d) { return (res.days[d] || []).some(function (x) { return x.s === '個別'; }); });
   }
   // 学年を替えたとき: その学年に無い教科の選びを外す
   function trim() {
@@ -185,6 +184,7 @@
                         { t: '数学T 19:20〜21:40', s: '数学（算数）', n: '中3数学T（' + label(today).slice(-2, -1) + '）', st: '19:20', en: '21:40' }];
             o[plus(today, 1)] = [{ t: '英語T 19:20〜21:40', s: '英語', n: '中3英語T（' + label(plus(today, 1)).slice(-2, -1) + '）', st: '19:20', en: '21:40' }];
             o[plus(today, 7)] = o[today].slice(1).map(function (x) { return Object.assign({}, x); });
+            if (Q.get('demo') === 'shudan') o[today] = o[today].slice(1);   // ?demo=shudan＝個別の無い子（教科の欄に「個別」が出ない）
             return o;
           })() });
           if (nm === '山田花子') { var o2 = {}; o2[plus(today, 1)] = [{ t: '個別 数学', s: '個別', n: '個別 数学', st: '', en: '' }];
@@ -263,7 +263,6 @@
       f = el('div', { 'class': 'f' });
       b.subjLb = el('span', { 'class': 'lb' }, '教科（いくつでも）'); f.appendChild(b.subjLb);
       b.subjects = el('div', { 'class': 'opts' }); f.appendChild(b.subjects);
-      b.subjNote = el('div', { 'class': 'note' }); f.appendChild(b.subjNote);
       card.appendChild(f);
       box.appendChild(card);
       return b;
@@ -318,19 +317,10 @@
         : k && k.full ? 'この日は授業が見つかりません（振替・講習のときなど）。下の教科から選んでください。'
         : k ? 'この日の授業は、こちらでは分かりません。下の教科から選んでください。' : '';
       b.subjLb.textContent = kL.length ? 'ほかに休む教科（あれば）' : '教科（いくつでも）';
-      // その子の教科だけ先に出す（選んである教科は残す）。絞れない・絞っても同じなら全部
-      var base = kKo ? ky.filter(function (x) { return x.v !== '個別'; }) : ky, my = mine();
-      var narrow = my && !day.hoka ? base.filter(function (x) { return my[x.v] || day.subjects[x.v]; }) : base;
-      if (!narrow.length || narrow.length === base.length) narrow = base;
-      chips(b.subjects, narrow, function (k) { return day.subjects[k.v]; },
+      // 「個別」を出さない: この日の ✓ に個別がある／名前で個別の予定が見つからない（選んである「個別」は残す）
+      var noKo = kKo || (kobetsuNashi() && !day.subjects['個別']);
+      chips(b.subjects, noKo ? ky.filter(function (x) { return x.v !== '個別'; }) : ky, function (k) { return day.subjects[k.v]; },
         function (k) { if (day.subjects[k.v]) delete day.subjects[k.v]; else day.subjects[k.v] = 1; });
-      if (narrow !== base) {
-        var more = el('button', { type: 'button', 'class': 'opt more' }, '＋ ほかの教科');
-        more.onclick = function () { day.hoka = true; draw(); };
-        b.subjects.appendChild(more);
-      }
-      b.subjNote.hidden = narrow === base;
-      b.subjNote.textContent = 'お子様が塾で受けている教科を出しています。講習などでほかの教科のときは「ほかの教科」を押してください。';
     });
     $('addBox').hidden = max < 2;
     $('addDay').disabled = S.busy || S.days.length >= max;
