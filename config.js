@@ -12,6 +12,7 @@ window.TRAIN_CONFIG = {
   LIFF_ID_HENKOU: "2012842054-1ADR0DvO",   // 登録変更届けの LIFF アプリの ID（宛先 …/henkou/。メニューには載せない＝リンクを送る）
   LIFF_ID_SEISEKI: "2012842054-lIKzWeZQ",   // 成績の写真の受け取りの LIFF アプリの ID（宛先 …/seiseki/）。空のあいだ、画面は「準備中です」と出る
   LIFF_ID_ZAISEKI: "2012842054-7YYwt7Rn",   // 在籍の登録の LIFF アプリの ID（宛先 …/zaiseki/。友だち追加のあいさつの「在籍している」から開く）
+  LIFF_ID_MUSUBU: "2012842054-rXmJmxUp",   // 在籍の登録を結ぶ画面の LIFF アプリの ID（宛先 …/musubu/。在籍の登録の知らせの URL から職員が開く）
   API_URL: "https://script.google.com/macros/s/AKfycbweZzNHsWopCFM1X6RMNAsBflmH7V-fTTbE2YIcJfapwd4YtfMPifQKp-FJVfKqdsBf/exec",
   LABEL: "テスト"   // 本番では空にする（見出しの横に出る）
 };
