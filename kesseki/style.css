@@ -10,3 +10,5 @@ input[type=date],input[type=time]{width:100%;font:inherit;font-size:16px;line-he
 #addDay{width:100%}
 .sub-btn.plain{color:var(--accent-ink);min-height:44px}
 .sub-btn[disabled]{color:var(--sub);background:var(--chip);cursor:default}
+/* 12/3 教科を選ぶ欄の「ほかの教科」（その子の教科だけ出しているとき。押すと全部の教科を出す） */
+.opt.more{border-style:dashed;color:var(--accent-ink)}
