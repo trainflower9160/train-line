@@ -11,7 +11,17 @@
   });
   // 欄は受け口の返事（名前・面談の種類・空き枠）が来てから、そろえて出す。それまでは「読み込んでいます…」だけ（11/30。前は欄を先に出して、名前と空き枠があとから入っていた）
   // touched＝名前の欄を利用者が自分で入れた（送信のあとの読み直しで上書きしない）。dropped＝種類を替えたせいで外した枠の知らせ
-  var S = { idToken: '', data: null, touched: false, course: '', date: '', time: '', busy: false, dropped: '' };
+  var S = { idToken: '', data: null, touched: false, course: '', date: '', time: '', busy: false, dropped: '', gakunen: '', gakkou: '' };
+  // 新規の面談だけ聞く欄（版56・12/4 ユーザー）: ふりがな・学年・在学校名。学年と学校の '*' は「その他（書く）」。
+  //   学校の選択肢は体験申込（web\shinki\app.js の GAKKOU）と同じ。直すときは両方
+  var SHINKI = '三者面談（新規）';
+  var GRADES = ['小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3'];
+  var GAKKOU = {
+    '小学生': ['日野六小', '日野五小', '豊田小', '旭が丘小', '日野七小', '日野二小'],
+    '中学生': ['日野二中', '日野四中', '七生中', '大坂上中', '平山中', '日野一中', '石川中'],
+    '高校生': ['日野台高', '南平高', '翔陽高', '日大明誠高', '八王子高', '八王子東高', '上水高', '国分寺高']
+  };
+  function dan() { var g = S.gakunen; return /^小/.test(g) ? '小学生' : /^中/.test(g) ? '中学生' : /^高/.test(g) ? '高校生' : ''; }
   // 面談の種類（見本用。本物は受け口の返事の courses を使う）
   var COURSES = [{ name: '三者面談', min: 30 }, { name: '三者面談（新規）', min: 45 }];
 
@@ -111,6 +121,7 @@
       cs.appendChild(b);
     });
     $('coursesNote').textContent = S.dropped;
+    drawShinki();
 
     var open = d.slots.filter(function (s) { return can(s, S.course); });
     var days = [], seen = {};
@@ -158,6 +169,49 @@
     });
   }
 
+  // 新規の欄（種類が「三者面談（新規）」のときだけ出す）。入れた字は種類を替えても消さない
+  function drawShinki() {
+    var on = S.course === SHINKI;
+    $('shinkiBox').hidden = !on;
+    if (!on) return;
+    var gs = $('gakunen'); gs.textContent = '';
+    GRADES.concat(['*']).forEach(function (g) {
+      var b = el('button', { type: 'button', 'class': 'opt', 'aria-pressed': String(S.gakunen === g) }, g === '*' ? 'その他' : g);
+      b.onclick = function () {
+        if (dan() !== (/^小/.test(g) ? '小学生' : /^中/.test(g) ? '中学生' : /^高/.test(g) ? '高校生' : '')) S.gakkou = '';   // 小中高が替われば学校を選び直す
+        S.gakunen = g; draw();
+        if (g === '*') $('gakunenText').focus();
+      };
+      gs.appendChild(b);
+    });
+    $('gakunenText').hidden = S.gakunen !== '*';
+    var list = GAKKOU[dan()];
+    var ks = $('gakkou'); ks.textContent = '';
+    ks.hidden = !list;
+    (list || []).concat(list ? ['*'] : []).forEach(function (k) {
+      var b = el('button', { type: 'button', 'class': 'opt', 'aria-pressed': String(S.gakkou === k) }, k === '*' ? 'その他' : k);
+      b.onclick = function () { S.gakkou = k; draw(); if (k === '*') $('gakkouText').focus(); };
+      ks.appendChild(b);
+    });
+    // 選ぶ形のときは「その他」を押したら書く欄。学年が その他・未選択 のときは書く欄だけ
+    $('gakkouText').hidden = !!list && S.gakkou !== '*';
+    $('gakkouText').placeholder = list ? '学校名をお書きください' : '例：日野二中';
+  }
+  function shinkiBody() {
+    var g = S.gakunen === '*' ? $('gakunenText').value.trim() : S.gakunen;
+    var k = (GAKKOU[dan()] && S.gakkou !== '*') ? S.gakkou : $('gakkouText').value.trim();
+    return { seitoKana: $('kana').value.trim(), gakunen: g, gakkou: k };
+  }
+  // 足りない欄の名前（無ければ ''）。受け口も同じことを確かめる
+  function shinkiTarinai() {
+    if (S.course !== SHINKI) return '';
+    var b = shinkiBody();
+    if (!b.seitoKana) return 'kana';
+    if (!b.gakunen) return S.gakunen === '*' ? 'gakunenText' : 'gakunen';
+    if (!b.gakkou) return (GAKKOU[dan()] && S.gakkou !== '*') ? 'gakkou' : 'gakkouText';
+    return '';
+  }
+
   // 名前の欄に、受け口が返した名前を入れる（前に入れた名前。無ければ塾の名簿の名前）。利用者がもう入れていたらそのまま。
   // 版7 までの受け口は students・kioku を返さない（そのときは今までどおり名簿の名前だけ）
   function fillName(me) {
@@ -196,17 +250,27 @@
     return liff.sendMessages([{ type: 'text', text: text }]).then(function () { return true; }, function () { return false; });
   }
   function bookBody() {
-    return { date: S.date, time: S.time, course: S.course, student: $('student').value.trim(), note: $('note').value.trim() };
+    var b = { date: S.date, time: S.time, course: S.course, student: $('student').value.trim(), note: $('note').value.trim() };
+    if (S.course === SHINKI) b.shinki = shinkiBody();
+    return b;
   }
   function book() {
     if (S.busy) return;
     if (!$('student').value.trim()) { say('ng', '生徒の名前を入れてください', ''); $('student').focus(); return; }
+    var t = shinkiTarinai();
+    if (t) {
+      say('ng', { kana: '生徒の名前のふりがなを入れてください', gakunen: '学年を選んでください', gakunenText: '学年を書いてください',
+                  gakkou: '在学校名を選んでください', gakkouText: '在学校名を書いてください' }[t], '');
+      var f = $(t); if (f.tagName === 'INPUT') f.focus(); else f.scrollIntoView({ block: 'center' });
+      return;
+    }
     S.busy = true; draw();
     var t1 = Date.now(), t2;
     api('book', bookBody()).then(function (res) {
       S.busy = false; t2 = Date.now();
       if (!res.ok) { fail(res); return load(true); }
       S.date = ''; S.time = ''; $('note').value = '';
+      $('kana').value = ''; $('gakunenText').value = ''; $('gakkouText').value = ''; S.gakunen = ''; S.gakkou = '';
       return tell(res.message).then(function (sent) {
         H.add('送信: 受け口 ' + H.sec(t2 - t1) + naka() + ' → トークへ ' + H.sec(Date.now() - t2));
         say('ok', res.label + ' ' + res.time + '〜' + res.end + ' でリクエストしました',

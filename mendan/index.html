@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com https://api.line.me https://liffsdk.line-scdn.net; base-uri 'none'; form-action 'none'">
 <title>面談予約｜学習塾TRAIN</title>
-<link rel="stylesheet" href="style.css?v=da961c9c">
+<link rel="stylesheet" href="style.css?v=6a869c32">
 <link rel="preconnect" href="https://script.google.com" crossorigin>
 <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 </head>
@@ -33,6 +33,23 @@
       <span class="lb">面談の種類</span>
       <div class="opts" id="courses"></div>
       <div class="note warn" id="coursesNote" role="status"></div>
+    </div>
+    <div id="shinkiBox" class="shinki" hidden>
+      <div class="f">
+        <label class="lb" for="kana">生徒の名前（ふりがな）</label>
+        <input type="text" id="kana" maxlength="40" autocomplete="off">
+        <div class="note">ひらがなでもカタカナでもかまいません。</div>
+      </div>
+      <div class="f">
+        <span class="lb">学年</span>
+        <div class="opts" id="gakunen"></div>
+        <input type="text" id="gakunenText" maxlength="20" autocomplete="off" placeholder="学年をお書きください" aria-label="学年（その他）" hidden>
+      </div>
+      <div class="f">
+        <label class="lb" for="gakkouText" id="gakkouLb">在学校名</label>
+        <div class="opts gap" id="gakkou" hidden></div>
+        <input type="text" id="gakkouText" maxlength="40" autocomplete="off" hidden>
+      </div>
     </div>
     <div class="f">
       <span class="lb">日にち</span>
@@ -60,6 +77,6 @@
 <script src="../config.js?v=0cbd69c2"></script>
 <script src="../hakaru.js?v=e820f980"></script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="app.js?v=7684f7ca"></script>
+<script src="app.js?v=a803198d"></script>
 </body>
 </html>
