@@ -3,8 +3,11 @@
   // 在籍の登録の知らせ（「申込」の受け取り役へ）の URL …?r=Z0001 から開く。使えるのは タブ「職員」の C列に「申込」がある職員だけ（受け口が断る）。
   // お子さまごとに名簿の写しの候補を出す → 1人ずつ選ぶ（学年の一覧からも選べる）→ 区分（保護者／生徒本人）→［結ぶ］か［見送る］。
   // 結んだあとメニューを替えるのは 10分おきの見回り（この画面は塾の結び・台帳の M列・依頼の行を書くだけ）
+  // 版55: 入り口は2つ（管理者ページ 版54 と同じ作り）。LINE の中で開いたら今までどおり LINE。ブラウザで開いたら［Google でログイン］か［LINE でログイン］を選ぶ。
+  //   Google は塾のアカウントだけ（受け口の Kanri.gs の knGoogleTok_ が確かめ、「申込」の受け取り役と同じに扱う）。クライアントは管理者ページと同じ。
   var C = window.TRAIN_CONFIG || {};
   var LIFF = C.LIFF_ID_MUSUBU;
+  var GID = C.GOOGLE_ID_KANRI;
   var Q = new URLSearchParams(location.search);
   var DEMO = Q.has('demo');
   var R = /^Z\d{4,}$/.test(Q.get('r') || '') ? Q.get('r') : '';
@@ -16,7 +19,7 @@
   var MI = '未対応';
 
   // S.sel[no] = { ids: [お子さまごとの生徒番号か ''], kubun, miokuri（見送るの1回目を押した） }
-  var S = { idToken: '', busy: '', data: null, sel: {} };
+  var S = { idToken: '', gToken: '', busy: '', data: null, sel: {} };
 
   function el(tag, attrs, text) {
     var e = document.createElement(tag);
@@ -38,7 +41,7 @@
   var MS = {};
   function api(action, data) {
     if (DEMO) return demo(action, data || {});
-    var body = Object.assign({ action: action, idToken: S.idToken }, data || {});
+    var body = Object.assign(S.gToken ? { action: action, gToken: S.gToken } : { action: action, idToken: S.idToken }, data || {});
     return fetch(C.API_URL, {
       method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (res) { MS = res || {}; return res; });
@@ -47,7 +50,7 @@
     return MS.ms ? '（うち中 ' + H.sec(MS.ms) + (MS.msv ? '・LINE確認 ' + H.sec(MS.msv) : '') + '）' : '';
   }
 
-  // 見本: ?demo＝依頼3件（未対応2・結んだ1）／ ?demo=dame＝職員でない人 ／ ?demo=kara＝依頼なし。名前は実在しない「見本」だけ
+  // 見本: ?demo＝依頼3件（未対応2・結んだ1）／ ?demo=dame＝職員でない人 ／ ?demo=kara＝依頼なし ／ ?demo=login＝ログインのカード。名前は実在しない「見本」だけ
   var DEMO_DATA = {
     ok: true, staff: true, me: { name: '見本先生' }, asof: '2026-12-03 15:30', koMax: 4,
     irai: [
@@ -227,6 +230,11 @@
   }
 
   function fail(res, head) {
+    if (res.relogin && S.gToken) {   // Google の証明の期限切れ（1時間）など → ログインからやり直す（選んだ所は消える）
+      S.gToken = ''; S.data = null; draw(); $('asof').hidden = true;
+      showLogin('ng', 'ログインし直してください', res.error || '');
+      return;
+    }
     if (res.relogin && !DEMO && !liff.isInClient()) { liff.logout(); location.reload(); return; }
     if (res.staff === false) { S.data = null; draw(); $('asof').hidden = true; say('ng', '開けません', res.error || ''); return; }
     say('ng', head, res.error || '通信に失敗しました。電波のよい所でもう一度お試しください。');
@@ -270,11 +278,47 @@
     }, function () { S.busy = ''; s.miokuri = false; fail({}, '送れませんでした'); draw(); });
   }
 
+  // ---- ログイン（ブラウザで開いたとき・版55） ----
+  // Google の部品（gsi/client）は async で来るので、来るまで少し待つ
+  function waitGis(cb, n) {
+    if (window.google && google.accounts && google.accounts.id) return cb(true);
+    if ((n || 0) > 50) return cb(false);
+    setTimeout(function () { waitGis(cb, (n || 0) + 1); }, 100);
+  }
+  function onGoogle(r) {
+    if (!r || !r.credential) { say('ng', 'Google でログインできませんでした', 'もう一度お試しください。'); return; }
+    S.gToken = r.credential;
+    $('login').hidden = true;
+    say('wait', '読み込んでいます…', '');
+    load(Date.now()).then(function () { H.show(); });
+  }
+  function showLogin(kind, head, body) {
+    $('login').hidden = false;
+    say(kind || '', head || '', body || '');
+    $('linebtn').onclick = function () {
+      if (DEMO) { $('login').hidden = true; load(Date.now()); return; }
+      liff.login({ redirectUri: location.href });
+    };
+    var box = $('gbtn');
+    if (!GID) { box.hidden = true; return; }
+    if (box.childNodes.length) return;   // ボタンはもう出ている
+    waitGis(function (ok) {
+      if (!ok) { box.appendChild(el('p', { 'class': 'note warn' }, '△ Google のログインの部品を読み込めませんでした。開き直すか、LINE でログインしてください。')); return; }
+      google.accounts.id.initialize({ client_id: GID, callback: DEMO ? function () { onGoogle({ credential: 'demo' }); } : onGoogle,
+                                      auto_select: false, cancel_on_tap_outside: true, use_fedcm_for_button: true });
+      google.accounts.id.renderButton(box, { type: 'standard', theme: 'outline', size: 'large', text: 'signin_with',
+                                             shape: 'rectangular', locale: 'ja', width: 280 });
+    });
+  }
+
   if (C.LABEL) { $('label').textContent = C.LABEL; $('label').hidden = false; }
   if (!DEMO && (!LIFF || !C.API_URL)) { say('ng', '準備中です', 'この画面はまだ設定が済んでいません。'); return; }
   H.mark('この画面');
+  if (DEMO && Q.get('demo') === 'login') { showLogin(); return; }
   if (DEMO) { load(Date.now()).then(function () { H.show(); }); return; }
   liff.init({ liffId: LIFF }).then(function () {
+    // LINE の中では今までどおり LINE。ブラウザでは、LINE でログインして戻ってきたときだけ LINE、ほかは選んでもらう
+    if (!liff.isInClient() && !liff.isLoggedIn()) { showLogin(); return; }
     if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     S.idToken = liff.getIDToken();
     H.mark('LINE の確かめ');

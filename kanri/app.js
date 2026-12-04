@@ -177,7 +177,8 @@
       bt.appendChild(ch);
     }
     if (it.jibun) {
-      if (S.data.musubu) bt.appendChild(el('a', { 'class': 'sub-btn plain', href: S.data.musubu, target: '_blank', rel: 'noopener' }, '結ぶ画面で対応 ↗'));
+      // 版55: Google で入ったときは、結ぶ画面も同じサイトのページを開く（そこでも［Google でログイン］で入れる。LIFF の URL はブラウザだと LINE のログインに回ることがある）
+      if (S.data.musubu) bt.appendChild(el('a', { 'class': 'sub-btn plain', href: S.gToken ? '../musubu/' : S.data.musubu, target: '_blank', rel: 'noopener' }, '結ぶ画面で対応 ↗'));
       else c.appendChild(el('p', { 'class': 'note warn' }, '△ 在籍の登録依頼は結ぶ画面で対応します（設定「在籍の登録を結ぶ画面」が空）。'));
     } else {
       var go = el('button', { type: 'button', 'class': done ? 'sub-btn' : 'sub-btn done' });
