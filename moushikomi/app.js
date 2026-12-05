@@ -20,10 +20,6 @@
     { key: '都立自校作成対策もぎ', label: '都立自校作成対策もぎ' }
   ];
   var MOSHI = 'jimae:moshi';       // タブ「申込み」の「行き先」。この画面の中の模試フォームへ
-  // 成績を送る（2026-12-05 案K22 ユーザーの決め: メニューの上の段は 欠席連絡・面談申込み・各種申込み。「成績を送る」はこの一覧の先頭へ。設計.md 3-24）。
-  // 行き先は成績の写真の LIFF（config.js の LIFF_ID_SEISEKI）。受け口には聞かない＝一覧が読めないとき・受付中が無いときも出る。
-  // 案K21（12/5 15時台）ではここが「面談申込み」だった。面談はメニューへ戻した
-  var SEISEKI = /^\d+-[A-Za-z0-9]+$/.test(C.LIFF_ID_SEISEKI || '') ? 'https://liff.line.me/' + C.LIFF_ID_SEISEKI : '';
 
   function el(tag, attrs, text) {
     var e = document.createElement(tag);
@@ -188,30 +184,15 @@
     e.preventDefault();
     liff.openWindow({ url: url, external: true });
   }
-  // 成績を送るの行（一覧の先頭。LINE の中では成績の写真の LIFF を開く・見本は成績の見本へ）
-  function seisekiCard() {
-    var c = el('section', { 'class': 'card item' });
-    c.appendChild(el('div', { 'class': 'tags' })).appendChild(el('span', { 'class': 'kind' }, '成績'));
-    c.appendChild(el('h2', null, '成績を送る'));
-    c.appendChild(el('p', { 'class': 'say' }, '定期テストの個票・通知表・検定・模試の結果を、写真で塾へお送りいただけます。'));
-    var a = c.appendChild(el('a', { 'class': 'go', href: DEMO ? '../seiseki/?demo' : SEISEKI }, '写真を送る画面へ進む'));
-    a.onclick = function (e) {
-      if (DEMO || !window.liff || !liff.isInClient()) return;
-      e.preventDefault();
-      liff.openWindow({ url: SEISEKI, external: false });
-    };
-    return c;
-  }
   function drawList() {
     var d = S.list, box = $('items');
     box.textContent = '';
     $('nextCard').hidden = true;
-    if (SEISEKI) box.appendChild(seisekiCard());
     if (S.lerr) return say('ng', S.lerr.head, S.lerr.body);
     if (!d) return say('wait', '', '読み込んでいます…');
     d.items.forEach(function (it) { box.appendChild(card(it)); });
     if (d.items.length) return say('', '', '');
-    say('wait', SEISEKI ? 'いまは、成績を送るのほかに受付中の申込みはありません' : 'いまは受付中の申込みはありません',
+    say('wait', 'いまは受付中の申込みはありません',
       d.next.length ? '次の受付は下のとおりです。' : '受付が始まりましたら、こちらに表示します。');
     var rows = $('nextRows');
     rows.textContent = '';
