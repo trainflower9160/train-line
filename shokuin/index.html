@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com https://api.line.me https://liffsdk.line-scdn.net; base-uri 'none'; form-action 'none'">
 <title>職員メニュー｜学習塾TRAIN</title>
 <link rel="stylesheet" href="../mendan/style.css?v=6a869c32">
-<link rel="stylesheet" href="style.css?v=9ff9a32d">
+<link rel="stylesheet" href="style.css?v=19872673">
 <link rel="preconnect" href="https://script.google.com" crossorigin>
 <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 </head>
@@ -91,7 +91,11 @@
     <div class="note asof" id="kmAsof"></div>
     <div id="kmTsukiBox" class="f">
       <label class="lb" for="kmTsuki" id="kmTsukiLb">月</label>
-      <select id="kmTsuki"></select>
+      <div class="kmnav">
+        <button class="sub-btn plain" id="kmPrev" type="button" aria-label="前の月">◀</button>
+        <select id="kmTsuki"></select>
+        <button class="sub-btn plain" id="kmNext" type="button" aria-label="次の月">▶</button>
+      </div>
     </div>
     <div id="kmBody"></div>
     <button class="sub-btn plain" id="kmreload" type="button">読み直す</button>
@@ -116,6 +120,6 @@
 <script src="../hakaru.js?v=e820f980"></script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <!-- 読み込みの ?v= の印は、公開するときに道具（web_dasu.py）が中身から作って付ける。ここには手で書かない（index.html だけ新しく app.js が古い写しのまま残ると、無い欄を探して送れなくなる。12/1） -->
-<script src="app.js?v=adfe01ec"></script>
+<script src="app.js?v=75feec99"></script>
 </body>
 </html>
