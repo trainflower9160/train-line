@@ -3,6 +3,8 @@
   // 在籍の登録の知らせ（「申込」の受け取り役へ）の URL …?r=Z0001 から開く。使えるのは タブ「職員」の C列に「申込」がある職員だけ（受け口が断る）。
   // お子さまごとに名簿の写しの候補を出す → 1人ずつ選ぶ（学年の一覧からも選べる）→ 区分（保護者／生徒本人）→［結ぶ］か［見送る］。
   // 結んだあとメニューを替えるのは 10分おきの見回り（この画面は塾の結び・台帳の M列・依頼の行を書くだけ）
+  // 版62（守りの点検 高1・12/7 ユーザーの決め「警告＋記録」）: 選んだ生徒に、すでに結んである LINE があれば「すでに◯件結んであります（保護者◯・本人◯）」を
+  //   目立つ形で出す（受け口の zkakunin が候補ごとに sude を返す）。［結ぶ］の前に「確かめ方」を選ばせる（選ばなくても結べる）。選んだ字は依頼の行の「確かめ方」の列に残る
   // 版55: 入り口は2つ（管理者ページ 版54 と同じ作り）。LINE の中で開いたら今までどおり LINE。ブラウザで開いたら［Google でログイン］か［LINE でログイン］を選ぶ。
   //   Google は塾のアカウントだけ（受け口の Kanri.gs の knGoogleTok_ が確かめ、「申込」の受け取り役と同じに扱う）。クライアントは管理者ページと同じ。
   var C = window.TRAIN_CONFIG || {};
@@ -18,7 +20,7 @@
   });
   var MI = '未対応';
 
-  // S.sel[no] = { ids: [お子さまごとの生徒番号か ''], kubun, miokuri（見送るの1回目を押した） }
+  // S.sel[no] = { ids: [お子さまごとの生徒番号か ''], kubun, miokuri（見送るの1回目を押した）, tashikame（確かめ方・版62） }
   var S = { idToken: '', gToken: '', busy: '', data: null, sel: {} };
 
   function el(tag, attrs, text) {
@@ -57,17 +59,18 @@
       { no: 'Z0002', at: '12/3 15:40', line: '見本ママ', zoku: '母', kubun: '保護者', taiou: MI, musunda: '', dare: '', tomo: true, ima: [],
         ko: [
           { namae: '見本 太郎', gakunen: '中学２年', kouho: [
-            { id: '27A0901', namae: '見本 太郎', grade: '中学２年', ate: '名前が合う・学年も合う' },
-            { id: '28A0902', namae: '見本 太郎', grade: '中学１年', ate: '名前が合う' }] },
+            { id: '27A0901', namae: '見本 太郎', grade: '中学２年', ate: '名前が合う・学年も合う', sude: { kazu: 2, hogo: 2, honnin: 0 } },
+            { id: '28A0902', namae: '見本 太郎', grade: '中学１年', ate: '名前が合う', sude: { kazu: 0, hogo: 0, honnin: 0 } }] },
           { namae: '見本 はなこ', gakunen: '小学５年', kouho: [] }] },
       { no: 'Z0001', at: '12/3 15:22', line: '見本さん', zoku: '生徒本人', kubun: '生徒', taiou: MI, musunda: '', dare: '', tomo: false,
         ima: [{ id: '26A0903', namae: '見本 次郎' }],
         ko: [{ namae: '見本 次郎', gakunen: '中学３年', kouho: [{ id: '26A0903', namae: '見本 次郎', grade: '中学３年', ate: '名前が合う・学年も合う' }] }] },
-      { no: 'Z0000', at: '12/2 20:05', line: '見本パパ', zoku: '父', kubun: '保護者', taiou: '結んだ', musunda: '27A0904', dare: '見本先生', tomo: true,
+      { no: 'Z0000', at: '12/2 20:05', line: '見本パパ', zoku: '父', kubun: '保護者', taiou: '結んだ', musunda: '27A0904', dare: '見本先生', tashikame: '電話で折り返した', tomo: true,
         ima: [{ id: '27A0904', namae: '見本 三郎' }], ko: [{ namae: '見本 三郎', gakunen: '中学２年', kouho: [] }] }
     ],
+    tashikame: ['電話で折り返した', '来塾で本人に聞いた', '申込書と同じ', '確かめていない'],
     gakunen: {
-      '中学２年': [{ id: '27A0901', namae: '見本 太郎' }, { id: '27A0904', namae: '見本 三郎' }],
+      '中学２年': [{ id: '27A0901', namae: '見本 太郎', sude: { kazu: 2, hogo: 2, honnin: 0 } }, { id: '27A0904', namae: '見本 三郎', sude: { kazu: 1, hogo: 1, honnin: 0 } }],
       '小学５年': [{ id: '31A0905', namae: '見本 花子' }, { id: '31A0906', namae: '見本 四郎' }],
       '中学３年': [{ id: '26A0903', namae: '見本 次郎' }]
     }
@@ -84,7 +87,7 @@
         }
         if (d.miokuri) return ok({ ok: true, miokuri: true });
         if (d.no === 'Z0001') return ok({ ok: false, error: 'この LINE はもう友だちの台帳にいません（ブロックなど）。' });
-        ok({ ok: true, musunda: d.ids, kubun: d.kubun });
+        ok({ ok: true, musunda: d.ids, kubun: d.kubun, tashikame: d.tashikame || '（選ばず）' });
       }, 300);
     });
   }
@@ -94,7 +97,7 @@
     if (!S.sel[ir.no]) {
       // 初めは「名前も学年も合う」候補が1人だけのとき、その人を選んでおく（違えば外せる）
       S.sel[ir.no] = {
-        kubun: ir.kubun === '生徒' ? '生徒' : '保護者', miokuri: false,
+        kubun: ir.kubun === '生徒' ? '生徒' : '保護者', miokuri: false, tashikame: '',
         ids: ir.ko.map(function (k) {
           var tsuyoi = (k.kouho || []).filter(function (c) { return c.ate === '名前が合う・学年も合う'; });
           return tsuyoi.length === 1 ? tsuyoi[0].id : '';
@@ -109,6 +112,19 @@
     return out;
   }
   function koMax() { return (S.data && S.data.koMax) || 4; }
+  // 版62: 生徒番号 → すでに結んである LINE の数（候補か学年の一覧の sude。無ければ null）
+  function sudeOf(ir, id) {
+    var hit = null;
+    ir.ko.forEach(function (k) { (k.kouho || []).forEach(function (c) { if (c.id === id && c.sude) hit = c.sude; }); });
+    if (hit) return hit;
+    Object.keys((S.data && S.data.gakunen) || {}).forEach(function (g) {
+      S.data.gakunen[g].forEach(function (m) { if (m.id === id && m.sude) hit = m.sude; });
+    });
+    return hit;
+  }
+  function sudeMoji(s) {
+    return 'すでに ' + s.kazu + ' 件結んであります（保護者 ' + s.hogo + '・本人 ' + s.honnin + '）';
+  }
   function missing(ir, s) {
     var ids = erabareta(s);
     if (!ids.length) return '結ぶ生徒を選んでください';
@@ -135,7 +151,7 @@
     var kouho = k.kouho || [];
     var g = el('div', { 'class': 'opts gap', role: 'group', 'aria-label': k.namae + 'の候補' });
     kouho.forEach(function (c) {
-      g.appendChild(opt(c.namae + ' ' + c.id, c.grade + '・' + c.ate, s.ids[i] === c.id, function () {
+      g.appendChild(opt(c.namae + ' ' + c.id, c.grade + '・' + c.ate + (c.sude && c.sude.kazu ? '・' + sudeMoji(c.sude) : ''), s.ids[i] === c.id, function () {
         s.ids[i] = s.ids[i] === c.id ? '' : c.id; s.miokuri = false;
       }));
     });
@@ -149,7 +165,7 @@
     var sel = el('select', { id: id });
     sel.appendChild(el('option', { value: '' }, list.length ? '（選ばない）' : '（この学年の在籍が名簿の写しにありません）'));
     list.forEach(function (m) {
-      var o = el('option', { value: m.id }, m.namae + ' ' + m.id);
+      var o = el('option', { value: m.id }, m.namae + ' ' + m.id + (m.sude && m.sude.kazu ? '（すでに ' + m.sude.kazu + ' 件）' : ''));
       if (s.ids[i] === m.id) o.selected = true;
       sel.appendChild(o);
     });
@@ -157,6 +173,14 @@
     sel.onchange = function () { s.ids[i] = sel.value; s.miokuri = false; draw(); };
     f.appendChild(sel);
     w.appendChild(f);
+    // 版62: 選んだ生徒にすでに結んである LINE があれば、目立つ形で出す（止めはしない）
+    var sd = s.ids[i] ? sudeOf(ir, s.ids[i]) : null;
+    if (sd && sd.kazu) {
+      var wn = el('div', { 'class': 'sude', role: 'alert' });
+      wn.appendChild(el('b', null, '⚠ この生徒には' + sudeMoji(sd)));
+      wn.appendChild(el('span', null, '別の家族や知人のなりすましでないか、結ぶ前に電話や来塾で確かめてください。'));
+      w.appendChild(wn);
+    }
     box.appendChild(w);
   }
 
@@ -178,7 +202,7 @@
 
     if (done) {
       c.appendChild(el('p', { 'class': 'note' }, ir.taiou === '結んだ'
-        ? '結んだ: ' + ir.musunda + (ir.dare ? '（' + ir.dare + '）' : '') + '。メニューは10分以内に替わります。'
+        ? '結んだ: ' + ir.musunda + (ir.dare ? '（' + ir.dare + '）' : '') + (ir.tashikame ? '　確かめ方: ' + ir.tashikame : '') + '。メニューは10分以内に替わります。'
         : '見送りました' + (ir.dare ? '（' + ir.dare + '）' : '') + '。'));
       return c;
     }
@@ -191,6 +215,17 @@
     kb.appendChild(ko);
     if (s.kubun !== ir.kubun) kb.appendChild(el('p', { 'class': 'note warn' }, '△ 送った人（' + ir.zoku + '）と区分が違います。'));
     c.appendChild(kb);
+
+    // 版62: 確かめ方（選ばなくても結べる。選んだ字は依頼の行に残る）
+    var tk = el('div', { 'class': 'f kubun' });
+    tk.appendChild(el('span', { 'class': 'lb' }, '本人かどうかの確かめ方'));
+    var tg = el('div', { 'class': 'opts', role: 'group', 'aria-label': '確かめ方' });
+    ((S.data && S.data.tashikame) || []).forEach(function (t) {
+      tg.appendChild(opt(t, null, s.tashikame === t, function () { s.tashikame = s.tashikame === t ? '' : t; s.miokuri = false; }));
+    });
+    tk.appendChild(tg);
+    if (!s.tashikame) tk.appendChild(el('p', { 'class': 'note warn' }, '△ 選ばずに結ぶと「（選ばず）」と残ります。'));
+    c.appendChild(tk);
 
     var miss = missing(ir, s);
     var go = el('button', { type: 'button', 'class': 'go' });
@@ -260,7 +295,7 @@
     if (S.busy || (!miokuri && missing(ir, s))) return;
     var t1 = Date.now();
     S.busy = ir.no; s.miokuri = miokuri; say('', '', ''); draw();
-    var data = miokuri ? { no: ir.no, miokuri: true } : { no: ir.no, ids: erabareta(s), kubun: s.kubun };
+    var data = miokuri ? { no: ir.no, miokuri: true } : { no: ir.no, ids: erabareta(s), kubun: s.kubun, tashikame: s.tashikame || '' };
     api('zmusubu', data).then(function (res) {
       S.busy = '';
       H.add((miokuri ? '見送り' : '結ぶ') + ': 受け口 ' + H.sec(Date.now() - t1) + naka());
@@ -272,6 +307,7 @@
       ir.taiou = miokuri ? '見送り' : '結んだ';
       ir.musunda = miokuri ? '' : (res.musunda || data.ids).join(',');
       ir.dare = (S.data.me && S.data.me.name) || '';
+      ir.tashikame = miokuri ? '' : (res.tashikame || '');
       say('ok', miokuri ? ir.no + ' を見送りました' : ir.no + ' を結びました',
         miokuri ? '結ばずに対応済みにしました。' : '塾の結び・友だちの台帳に書きました。10分以内にメニューが在籍の方向けに替わります。');
       draw();

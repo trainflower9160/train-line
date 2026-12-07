@@ -57,3 +57,5 @@ input[type=date],input[type=time]{width:100%}
 .acts .sub-btn{min-height:48px;padding:8px 16px}
 .item .ask{margin-top:8px}
 #mreload{width:100%}
+/* 版62: 名前の確かめの印（今日の欠席） */
+.item .ln.ns{color:var(--warn-ink);font-weight:700}

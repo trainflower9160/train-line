@@ -175,7 +175,7 @@
           days: [{ date: today, label: label(today), items: nashi ? [] : [
             { name: '見本 太郎', grade: '中学１年', subjects: '国語, 数学（算数）', kind: '欠席', reason: '体調不良', note: '熱があります。宿題は次回持たせます。', at: '11/30 08:10' },
             { name: '見本 花子', grade: '小学６年', subjects: '英語', kind: '遅刻', reason: 'その他\n部活の試合', note: '', at: '11/30 09:02', time: '18:30' },
-            { name: '見本 三郎', grade: '高校１年', subjects: '個別', kind: '早退', reason: '学校行事', note: '', at: '11/29 21:40' }] },
+            { name: '見本 三郎', grade: '高校１年', subjects: '個別', kind: '早退', reason: '学校行事', note: '', at: '11/29 21:40', ns: '台帳外の名前' }] },
                  { date: plus(today, 1), label: label(plus(today, 1)), items: nashi ? [] : [
             { name: '見本 次郎', grade: '中学３年', subjects: '社会, 理科', kind: 'その他', reason: '家庭の都合', note: '振替を希望します', at: '11/30 07:30' }] }]
         });
@@ -616,6 +616,8 @@
         var nm = el('div', { 'class': 'nm' }, x.name);
         nm.appendChild(el('span', null, x.grade));
         it.appendChild(nm);
+        // 版62（守りの点検 高2）: 名前の確かめの印（塾が結んだ名前と合わない連絡。先生への知らせは止めて受け取り役へ回した）
+        if (x.ns) it.appendChild(el('div', { 'class': 'ln ns' }, '△ 名前未確認（' + x.ns + '）: 名前を確かめてから先生へ伝えてください'));
         var ln = el('div', { 'class': 'ln' });
         ln.appendChild(el('span', { 'class': 'bd ' + (x.kind === '欠席' ? 'danger' : x.kind === '遅刻' || x.kind === '早退' ? 'warn' : '') }, (x.kind || '連絡') + (x.time ? ' ' + x.time.replace(/^0/, '') + 'ごろ' : '')));   // 版40: 遅刻・早退の時刻
         ln.appendChild(document.createTextNode(x.subjects));
