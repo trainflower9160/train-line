@@ -33,7 +33,13 @@ window.TRAIN_HAKARU = (function () {
   function tsumu() {
     try {
       if (sentF >= F.length && seq > 0) return;
-      var r = { v: 1, pg: page(), at: origin, n: seq, f: F.slice(sentF, sentF + 14) };
+      // 返事がまだの通信（画面を閉じた・40 秒待っても来ない）は、そこまで待った時間と印 machi を付けた写しを積む
+      var r = { v: 1, pg: page(), at: origin, n: seq, f: F.slice(sentF, sentF + 14).map(function (e) {
+        if (e.d) return e;
+        var c = e.slice(); c[3] = Date.now() - origin - e[2];
+        if (c[0] === 'api') c[6] = 'machi'; else c[4] = 'machi';
+        return c;
+      }) };
       sentF = F.length;
       if (seq === 0) {
         r.t0 = t0 ? origin - t0 : 0;
@@ -71,10 +77,22 @@ window.TRAIN_HAKARU = (function () {
         }, function () { busy = false; });
     })();
   }
+  // 返事を待っている通信のうち、いちばん古いものが始まってからの時間（無ければ -1）
+  function matteru() {
+    var m = -1;
+    for (var i = sentF; i < F.length; i++) if (!F[i].d) m = Math.max(m, Date.now() - origin - F[i][2]);
+    return m;
+  }
   function yotei() {
     if (!ON) return;
     clearTimeout(timer);
-    timer = setTimeout(function () { tsumu(); okuru(); }, 3500);
+    timer = setTimeout(function matsu() {
+      // 12/8 直し: 返事を待っている通信があるうちは積まない（前は 3.5 秒で積んでいて、それより遅い依頼の「かかった時間」が 0 のまま届いていた）。
+      // 40 秒待っても来なければ、待った時間のまま積む
+      var m = matteru();
+      if (m >= 0 && m < 40000) { timer = setTimeout(matsu, 1000); return; }
+      tsumu(); okuru();
+    }, 3500);
   }
   if (ON) {
     try {
@@ -96,7 +114,7 @@ window.TRAIN_HAKARU = (function () {
           }
           F.push(e);
           p.then(function (r) {
-            e[3] = Date.now() - st;
+            e[3] = Date.now() - st; e.d = 1;   // d＝返事が来た（配列の番号でない持ち物なので、送る JSON には出ない）
             if (e[0] === 'api') {
               try {
                 r.clone().json().then(function (j) {
@@ -106,7 +124,7 @@ window.TRAIN_HAKARU = (function () {
               } catch (x) {}
             }
             yotei();
-          }, function () { e[3] = -(Date.now() - st); yotei(); });
+          }, function () { e[3] = -(Date.now() - st); e.d = 1; yotei(); });
         } catch (x) {}
         return p;
       };
