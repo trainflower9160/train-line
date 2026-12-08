@@ -87,7 +87,12 @@
       };
     }).catch(function () {});
   }
+  // 版67: 「今週と来週の授業」だけ、前に開いたときの中身を共通の部品（../oboe.js）で覚える（無くても今までどおり動く）。
+  // 本人の授業だけ＝代講・遅刻の欄で覚えている「本人の担当」と同じ範囲。今日の欠席・面談の受付・勤務・給与は覚えない
+  var OB = window.TRAIN_OBOE || null, OKEY_J = 'shokuin.jugyou', MAE_J = null;
   function wasureru() {
+    try { if (OB) OB.wasureru(OKEY_J); } catch (e) {}
+    MAE_J = null;
     try { localStorage.removeItem(KEEP); localStorage.removeItem(KEEP + '.kyou'); } catch (e) {}
     store('readwrite').then(function (s) { if (s) s.clear(); }).catch(function () {});
   }
@@ -539,10 +544,12 @@
       : late ? label(S.late.date) + ' ' + tsuku(S.late.time) + KW().go
       : S.days.length > 1 ? S.days.length + '日・' + naiyou : label(S.days[0].date) + ' ' + naiyou;
   }
-  // 先生のトークに1行残す（その返信として「受け付けました」が届く。通数を使わない）
+  // 版69（12/8 ユーザー「届けのたびに公式アカウントに通知が出ると、問い合わせなのか欠席連絡なのか判別がつかない」）:
+  // トークには何も出さない（前は liff.sendMessages で1行を出していた＝利用者の発言なので、公式アカウントに通知と未読が出る）。
+  // 送った内容は画面に控えとして出す（../hikae.js。この端末の中だけ）。いつも false を返す＝呼ぶ側は「トークに出なかった」ときの文になる
   function tell(text) {
-    if (DEMO || !liff.isInClient()) return Promise.resolve(false);
-    return liff.sendMessages([{ type: 'text', text: text }]).then(function () { return true; }, function () { return false; });
+    try { if (window.TRAIN_HIKAE) window.TRAIN_HIKAE.nokosu(text, DEMO); } catch (e) {}
+    return Promise.resolve(false);
   }
   function send() {
     if (S.busy || !S.data) return;
@@ -740,15 +747,49 @@
     $('jugyouNote').textContent = '通常授業の時間割と代講表の写しです（30分おきに作り直します）。講習・特訓の授業は入っていません。講習の割り当ては「講師の時間割」で見られます。';
     $('jugyouBox').hidden = false;
   }
+  // 版67: 前回の分をすぐ出す（受け口の返事で差し替える）。呼ぶのは、LINE の確かめが済んで、前に覚えた人と同じ LINE と分かったあとだけ。
+  // 今日の日付は覚えない（この端末の日付で「今日」の印を付ける）。週が替わっていたら出さない（「今週・来週」の見出しがずれる）
+  function maeJugyou() {
+    try {
+      MAE_J = OB && !DEMO ? OB.dasu(OKEY_J) : null;
+      var d = MAE_J && MAE_J.d, t = ymd(new Date());
+      if (!d || !d.me || !Array.isArray(d.days) || !/^\d{4}-\d{2}-\d{2}$/.test(d.from || '') || t < d.from || t >= plus(d.from, 7)) { kesuJugyou(); return false; }
+      drawJugyou({ me: d.me, noname: !!d.noname, asof: d.asof || '', furui: !!d.furui, days: d.days,
+                   range: { today: t, from: d.from, to: plus(d.from, 13) } });
+      say('wait', '', OB.chuu(MAE_J.t));
+      H.mark('前回の分');
+      return true;
+    } catch (e) { kesuJugyou(); return false; }
+  }
+  function kesuJugyou() {
+    try { if (OB) OB.wasureru(OKEY_J); } catch (e) {}
+    MAE_J = null; $('jugyouDays').textContent = ''; $('jugyouBox').hidden = true;
+  }
   function startJugyou() {
     $('jreload').disabled = true;
     return api('sjugyou').then(function (res) {
       H.mark('受け口' + naka()); H.show();
       $('jreload').disabled = false;
-      if (!res.ok) return fail(res, '読み込めませんでした');
-      if (!res.days || !res.range) return fail({ error: 'この画面はまだ準備中です。' }, '読み込めませんでした');   // 受け口が前の版のまま
+      if (!res.ok) {
+        // 前回の分を出しているときに確かめられなかった（電波・混雑）: 前回の分は残す。職員でない・ログインし直しのときは消す
+        if (MAE_J && res.staff !== false && !res.relogin) return say('ng', '新しい内容を確かめられませんでした', OB.furui(MAE_J.t));
+        if (MAE_J) kesuJugyou();
+        return fail(res, '読み込めませんでした');
+      }
+      if (!res.days || !res.range) {   // 受け口が前の版のまま
+        if (MAE_J) kesuJugyou();
+        return fail({ error: 'この画面はまだ準備中です。' }, '読み込めませんでした');
+      }
+      MAE_J = null;
       say('', '', '');
       drawJugyou(res);
+      try {
+        if (OB && !DEMO) OB.nokosu(OKEY_J, { me: res.me, noname: res.noname, asof: res.asof, furui: res.furui, days: res.days, from: res.range.from });
+      } catch (e) {}
+    }, function (e) {
+      if (!MAE_J) throw e;   // 前回の分を出していないときは、今までどおり呼んだ側が「読み込めませんでした」を出す
+      $('jreload').disabled = false;
+      say('ng', '新しい内容を確かめられませんでした', OB.furui(MAE_J.t));
     });
   }
 
@@ -1249,8 +1290,17 @@
   var oops = function () { fail({}, '読み込めませんでした'); };
   if (DEMO) { start().catch(oops); return; }
   liff.init({ liffId: LIFF }).then(function () {
-    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    if (!liff.isLoggedIn()) {
+      if (P === 'jugyou') { try { if (OB) OB.wasureru(OKEY_J); } catch (e) {} }
+      liff.login({ redirectUri: location.href }); return;
+    }
     S.idToken = liff.getIDToken();
+    // 版69: どの表示でも、端末の覚え（代講の欄・資料の画像・今週の授業）を使うのは、LINE の確かめが済み、前に覚えた人と同じ LINE のときだけ。
+    // 別の人・確かめられないときは全部消して、受け口の返事を待つ
+    var onaji = false;
+    try { var di = liff.getDecodedIDToken(); onaji = !!(OB && di && di.sub && OB.hito(di.sub)); } catch (e) { onaji = false; }
+    if (!onaji) wasureru();
+    else if (P === 'jugyou') maeJugyou();
     H.mark('LINE の確かめ');
     return start().catch(oops);
   }).catch(function (e) {
