@@ -63,17 +63,18 @@ window.TRAIN_HAKARU = (function () {
     var q = qRead();
     if (!q.length) return;
     busy = true;
-    var left = 8;   // 1回に送るのは 8件まで（受け口の「1分に 30回」の枠を使い切らない）
+    // 版70 から受け口は計測を別の枠（1分に 60回）で数える。積んだ分が無くなるまで 1.2 秒おきに送る（1分に 50回まで）。
+    // 前は1回に 8件までで、全画面をまわると端末に積んだままになっていた
     (function next() {
       var q = qRead();
-      if (!q.length || left-- <= 0) { busy = false; return; }
+      if (!q.length) { busy = false; return; }
       fetch0(C.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                           body: JSON.stringify({ action: 'hakaru', idToken: tok, rec: q[0] }) })
         .then(function (r) { return r.json(); })
         .then(function (res) {
           if (!res || !res.ok || !res.kiroku) { busy = false; return; }   // 受け口がまだ受け取れない＝積んだままにする
           var now = qRead(); now.shift(); qWrite(now);
-          setTimeout(next, 300);
+          setTimeout(next, 1200);
         }, function () { busy = false; });
     })();
   }
